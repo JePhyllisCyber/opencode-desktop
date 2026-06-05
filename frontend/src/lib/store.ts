@@ -39,8 +39,29 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   },
 
   create: async (title?: string) => {
-    set({ activeSessionId: null, isCreatingNew: true });
-    return '';
+    try {
+      const session = await wails.CreateSession(title || 'New Session') as any;
+      const newSession: Session = {
+        id: session.id,
+        title: session.title || 'New Session',
+        message_count: session.message_count || 0,
+        prompt_tokens: session.prompt_tokens || 0,
+        completion_tokens: session.completion_tokens || 0,
+        cost: session.cost || 0,
+        created_at: session.created_at || 0,
+        updated_at: session.updated_at || 0,
+      };
+      set((s) => ({
+        sessions: [newSession, ...s.sessions],
+        activeSessionId: newSession.id,
+        isCreatingNew: true,
+      }));
+      return newSession.id;
+    } catch (err) {
+      console.error('Failed to create session:', err);
+      set({ isCreatingNew: false });
+      return '';
+    }
   },
 
   select: (id) => {
@@ -384,16 +405,29 @@ export const useFileStore = create<FileStore>((set) => ({
 
 // ---- Settings Store ----
 
+type ConfigChangeCallback = () => void;
+
 interface SettingsStore {
   showSettings: boolean;
+  onConfigChanged: ConfigChangeCallback | null;
   openSettings: () => void;
   closeSettings: () => void;
+  registerConfigChangeCallback: (cb: ConfigChangeCallback) => void;
+  notifyConfigChanged: () => void;
 }
 
-export const useSettingsStore = create<SettingsStore>((set) => ({
+export const useSettingsStore = create<SettingsStore>((set, get) => ({
   showSettings: false,
+  onConfigChanged: null,
   openSettings: () => set({ showSettings: true }),
   closeSettings: () => set({ showSettings: false }),
+  registerConfigChangeCallback: (cb: ConfigChangeCallback) => {
+    set({ onConfigChanged: cb });
+  },
+  notifyConfigChanged: () => {
+    const cb = get().onConfigChanged;
+    if (cb) cb();
+  },
 }));
 
 // ---- Skill Store ----

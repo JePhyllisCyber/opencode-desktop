@@ -270,7 +270,11 @@ func partToMap(p message.ContentPart) map[string]interface{} {
 			},
 		}
 	case message.Finish:
-		return map[string]interface{}{"type": "finish", "data": map[string]interface{}{"reason": string(v.Reason), "time": v.Time}}
+		data := map[string]interface{}{"reason": string(v.Reason), "time": v.Time}
+		if v.Error != "" {
+			data["error"] = v.Error
+		}
+		return map[string]interface{}{"type": "finish", "data": data}
 	default:
 		return map[string]interface{}{"type": "unknown", "data": nil}
 	}

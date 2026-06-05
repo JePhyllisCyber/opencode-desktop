@@ -18,6 +18,10 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   const textParts = message.parts.filter(
     (p) => p.type === 'text' || p.type === 'reasoning'
   );
+  const finishPart = message.parts.find((p) => p.type === 'finish');
+  const isErrorMessage = !isUser && finishPart &&
+    (finishPart.data?.reason === 'error' || finishPart.data?.reason === 'canceled');
+  const hasNoText = !isUser && textParts.length === 0;
 
   return (
     <div className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
@@ -28,6 +32,23 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       )}
 
       <div className={`max-w-[75%] space-y-2 ${isUser ? 'order-first' : ''}`}>
+        {isErrorMessage && (
+          <div className="rounded-xl px-4 py-3 text-sm bg-red-500/10 border border-red-500/30 text-red-400">
+            <div className="font-medium mb-1">AI 响应失败</div>
+            <div className="text-xs text-red-400/70">
+              {finishPart.data?.error
+                ? finishPart.data.error
+                : finishPart.data?.reason === 'canceled'
+                  ? '请求被取消，请检查 API Key 是否正确或网络是否正常'
+                  : '发生未知错误，请重试'}
+            </div>
+          </div>
+        )}
+        {!isErrorMessage && hasNoText && (
+          <div className="rounded-xl px-4 py-3 text-sm bg-muted text-muted-foreground">
+            <div className="animate-pulse">等待 AI 响应...</div>
+          </div>
+        )}
         {textParts.map((part, i) => {
           if (part.type === 'reasoning') {
             return (

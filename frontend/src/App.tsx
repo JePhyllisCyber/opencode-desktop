@@ -23,7 +23,7 @@ export default function App() {
   const { setBusy, loadModels, updateAgentState, setExplicitPhase, setActiveTools, resetAgentPhase } = useAgentStore()
   const { addPending } = usePermissionStore()
   const { upsertFile } = useFileStore()
-  const { openSettings } = useSettingsStore()
+  const { openSettings, registerConfigChangeCallback } = useSettingsStore()
 
   useEffect(() => {
     async function init() {
@@ -84,6 +84,9 @@ export default function App() {
       }
     }
     init()
+
+    // Register callback for config changes (e.g. API key saved in Settings)
+    registerConfigChangeCallback(handleConfigChanged)
   }, [])
 
   // Infer agent phase from streaming message updates
@@ -94,9 +97,16 @@ export default function App() {
     const hasText = parts.some((p: any) => p.type === 'text' && p.data?.text?.length > 0)
     const toolCalls = parts.filter((p: any) => p.type === 'tool_call')
     const hasFinish = parts.some((p: any) => p.type === 'finish')
+    const finishPart = parts.find((p: any) => p.type === 'finish')
+    const finishReason = finishPart?.data?.reason
 
     if (hasFinish) {
-      setExplicitPhase(msg.session_id, 'complete')
+      // Don't overwrite error phase from agent events
+      if (finishReason === 'error' || finishReason === 'canceled') {
+        setExplicitPhase(msg.session_id, 'error')
+      } else {
+        setExplicitPhase(msg.session_id, 'complete')
+      }
     } else if (toolCalls.some((tc: any) => !tc.data?.finished)) {
       const names = toolCalls.filter((tc: any) => !tc.data?.finished).map((tc: any) => tc.data?.name).filter(Boolean)
       setActiveTools(msg.session_id, names)
@@ -140,6 +150,26 @@ export default function App() {
     } else {
       // Still no provider (user skipped or key was empty) — load sessions at least
       await loadSessions()
+    }
+  }
+
+  // Handle config changes from Settings page (e.g. API key saved/updated)
+  async function handleConfigChanged() {
+    try {
+      const resultStr = await InitApp() as string
+      const result = JSON.parse(resultStr)
+      if (result.ready) {
+        setNotConfigured(false)
+        await loadAppData()
+        if (!initialized) {
+          setInitialized(true)
+        }
+      } else {
+        // Still no valid provider — just refresh sessions
+        await loadSessions()
+      }
+    } catch (err) {
+      console.error('Config change re-init failed:', err)
     }
   }
 

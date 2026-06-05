@@ -339,11 +339,17 @@ func (a *agent) streamAndHandleEvents(ctx context.Context, sessionID string, msg
 	// Process each event in the stream.
 	for event := range eventChan {
 		if processErr := a.processEvent(ctx, sessionID, &assistantMsg, event); processErr != nil {
-			a.finishMessage(ctx, &assistantMsg, message.FinishReasonCanceled)
+			reason := message.FinishReasonError
+			if errors.Is(processErr, context.Canceled) {
+				reason = message.FinishReasonCanceled
+			}
+			assistantMsg.AddFinishWithError(reason, processErr.Error())
+			a.messages.Update(context.Background(), assistantMsg)
 			return assistantMsg, nil, processErr
 		}
 		if ctx.Err() != nil {
-			a.finishMessage(context.Background(), &assistantMsg, message.FinishReasonCanceled)
+			assistantMsg.AddFinishWithError(message.FinishReasonCanceled, ctx.Err().Error())
+			a.messages.Update(context.Background(), assistantMsg)
 			return assistantMsg, nil, ctx.Err()
 		}
 	}
