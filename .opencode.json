@@ -1,0 +1,19 @@
+{
+  "$schema": "./opencode-schema.json",
+  "providers": {
+    "glm": {
+      "apiKey": "87bd8637fefc11ad895f3cda1f40fc51.3jNvOPO9OUBDGDXG"
+    }
+  },
+  "agents": {
+    "coder": { "model": "glm-5.1", "maxTokens": 16384 },
+    "summarizer": { "model": "glm-5.1", "maxTokens": 4096 },
+    "task": { "model": "glm-5.1", "maxTokens": 8192 },
+    "title": { "model": "glm-5.1", "maxTokens": 80 }
+  },
+  "lsp": {
+    "gopls": {
+      "command": "gopls"
+    }
+  }
+}

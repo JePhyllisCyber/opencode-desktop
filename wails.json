@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "天璇AutoAgent",
+  "outputfilename": "天璇AutoAgent",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "软通动力信息技术（集团）股份有限公司"
+  },
+  "info": {
+    "companyName": "软通动力信息技术（集团）股份有限公司",
+    "productName": "天璇AutoAgent编程系统",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026",
+    "comments": "低代码应用开发工具链 — AI驱动的编程助手"
+  }
+}
