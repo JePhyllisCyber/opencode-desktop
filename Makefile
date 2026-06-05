@@ -35,4 +35,4 @@ clean:
 
 # Build CLI version (original TUI, no Wails)
 cli:
-	go build -o opencode-cli ./cmd/cli/
+	go build -o autoagent-cli ./cmd/cli/

@@ -3,10 +3,10 @@ package lsp
 import (
 	"encoding/json"
 
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/logging"
-	"github.com/opencode-ai/opencode/internal/lsp/protocol"
-	"github.com/opencode-ai/opencode/internal/lsp/util"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/lsp/protocol"
+	"github.com/JePhyllisCyber/AutoAgent/internal/lsp/util"
 )
 
 // Requests

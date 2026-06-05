@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/llm/tools"
-	"github.com/opencode-ai/opencode/internal/logging"
-	"github.com/opencode-ai/opencode/internal/message"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/tools"
+	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/message"
 	"google.golang.org/genai"
 )
 

@@ -6,8 +6,8 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/opencode-ai/opencode/internal/tui/styles"
-	"github.com/opencode-ai/opencode/internal/tui/theme"
+	"github.com/JePhyllisCyber/AutoAgent/internal/tui/styles"
+	"github.com/JePhyllisCyber/AutoAgent/internal/tui/theme"
 )
 
 type helpCmp struct {

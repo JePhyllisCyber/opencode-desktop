@@ -12,19 +12,19 @@ import (
 	"sync"
 	"time"
 
-	"github.com/opencode-ai/opencode/internal/app"
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/db"
-	"github.com/opencode-ai/opencode/internal/history"
-	"github.com/opencode-ai/opencode/internal/llm/agent"
-	"github.com/opencode-ai/opencode/internal/llm/models"
-	"github.com/opencode-ai/opencode/internal/logging"
-	"github.com/opencode-ai/opencode/internal/lsp"
-	"github.com/opencode-ai/opencode/internal/message"
-	"github.com/opencode-ai/opencode/internal/permission"
-	"github.com/opencode-ai/opencode/internal/session"
-	"github.com/opencode-ai/opencode/internal/skill"
-	"github.com/opencode-ai/opencode/internal/version"
+	"github.com/JePhyllisCyber/AutoAgent/internal/app"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/db"
+	"github.com/JePhyllisCyber/AutoAgent/internal/history"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/agent"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/models"
+	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/lsp"
+	"github.com/JePhyllisCyber/AutoAgent/internal/message"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
+	"github.com/JePhyllisCyber/AutoAgent/internal/session"
+	"github.com/JePhyllisCyber/AutoAgent/internal/skill"
+	"github.com/JePhyllisCyber/AutoAgent/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -607,10 +607,10 @@ func saveConfig() error {
 	}
 
 	// Find the config file
-	configFile := filepath.Join(os.Getenv("HOME"), ".opencode.json")
+	configFile := filepath.Join(os.Getenv("HOME"), ".autoagent.json")
 	if _, err := os.Stat(configFile); os.IsNotExist(err) {
 		homeDir, _ := os.UserHomeDir()
-		configFile = filepath.Join(homeDir, ".opencode.json")
+		configFile = filepath.Join(homeDir, ".autoagent.json")
 	}
 
 	data, err := json.MarshalIndent(cfg, "", "  ")
@@ -622,9 +622,9 @@ func saveConfig() error {
 
 // updateConfig reads, modifies, and writes the config file.
 func updateConfig(update func(map[string]interface{})) error {
-	configFile := filepath.Join(os.Getenv("HOME"), ".opencode.json")
+	configFile := filepath.Join(os.Getenv("HOME"), ".autoagent.json")
 	homeDir, _ := os.UserHomeDir()
-	configFile = filepath.Join(homeDir, ".opencode.json")
+	configFile = filepath.Join(homeDir, ".autoagent.json")
 
 	var cfgMap map[string]interface{}
 	data, err := os.ReadFile(configFile)
@@ -647,7 +647,7 @@ func updateConfig(update func(map[string]interface{})) error {
 
 // ---------- Skills ----------
 
-// ListSkills returns all skills found in the project's .opencode/skills/ directory.
+// ListSkills returns all skills found in the project's .autoagent/skills/ directory.
 func (a *WailsApp) ListSkills() (any, error) {
 	cfg := config.Get()
 	if cfg == nil {

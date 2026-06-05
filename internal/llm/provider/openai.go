@@ -11,11 +11,11 @@ import (
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/llm/models"
-	"github.com/opencode-ai/opencode/internal/llm/tools"
-	"github.com/opencode-ai/opencode/internal/logging"
-	"github.com/opencode-ai/opencode/internal/message"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/models"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/tools"
+	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/message"
 )
 
 type openaiOptions struct {

@@ -8,16 +8,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/llm/models"
-	"github.com/opencode-ai/opencode/internal/llm/prompt"
-	"github.com/opencode-ai/opencode/internal/llm/provider"
-	"github.com/opencode-ai/opencode/internal/llm/tools"
-	"github.com/opencode-ai/opencode/internal/logging"
-	"github.com/opencode-ai/opencode/internal/message"
-	"github.com/opencode-ai/opencode/internal/permission"
-	"github.com/opencode-ai/opencode/internal/pubsub"
-	"github.com/opencode-ai/opencode/internal/session"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/models"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/prompt"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/provider"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/tools"
+	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/message"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
+	"github.com/JePhyllisCyber/AutoAgent/internal/pubsub"
+	"github.com/JePhyllisCyber/AutoAgent/internal/session"
 )
 
 // Common errors

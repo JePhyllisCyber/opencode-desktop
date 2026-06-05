@@ -271,7 +271,7 @@ func NewOpenCodeTheme() *OpenCodeTheme {
 }
 
 func init() {
-	// Register the OpenCode theme with the theme manager
-	RegisterTheme("opencode", NewOpenCodeTheme())
+	// Register the AutoAgent theme with the theme manager
+	RegisterTheme("autoagent", NewOpenCodeTheme())
 }
 

@@ -3,12 +3,12 @@ package agent
 import (
 	"context"
 
-	"github.com/opencode-ai/opencode/internal/history"
-	"github.com/opencode-ai/opencode/internal/llm/tools"
-	"github.com/opencode-ai/opencode/internal/lsp"
-	"github.com/opencode-ai/opencode/internal/message"
-	"github.com/opencode-ai/opencode/internal/permission"
-	"github.com/opencode-ai/opencode/internal/session"
+	"github.com/JePhyllisCyber/AutoAgent/internal/history"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/tools"
+	"github.com/JePhyllisCyber/AutoAgent/internal/lsp"
+	"github.com/JePhyllisCyber/AutoAgent/internal/message"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
+	"github.com/JePhyllisCyber/AutoAgent/internal/session"
 )
 
 func CoderAgentTools(

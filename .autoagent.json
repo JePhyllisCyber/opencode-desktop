@@ -1,5 +1,5 @@
 {
-  "$schema": "./opencode-schema.json",
+  "$schema": "./autoagent-schema.json",
   "providers": {
     "glm": {
       "apiKey": "87bd8637fefc11ad895f3cda1f40fc51.3jNvOPO9OUBDGDXG"

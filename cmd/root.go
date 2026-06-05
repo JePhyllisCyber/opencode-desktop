@@ -11,43 +11,43 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	zone "github.com/lrstanley/bubblezone"
-	"github.com/opencode-ai/opencode/internal/api"
-	"github.com/opencode-ai/opencode/internal/app"
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/db"
-	"github.com/opencode-ai/opencode/internal/format"
-	"github.com/opencode-ai/opencode/internal/llm/agent"
-	"github.com/opencode-ai/opencode/internal/logging"
-	"github.com/opencode-ai/opencode/internal/pubsub"
-	"github.com/opencode-ai/opencode/internal/tui"
-	"github.com/opencode-ai/opencode/internal/version"
+	"github.com/JePhyllisCyber/AutoAgent/internal/api"
+	"github.com/JePhyllisCyber/AutoAgent/internal/app"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/db"
+	"github.com/JePhyllisCyber/AutoAgent/internal/format"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/agent"
+	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/pubsub"
+	"github.com/JePhyllisCyber/AutoAgent/internal/tui"
+	"github.com/JePhyllisCyber/AutoAgent/internal/version"
 	"github.com/spf13/cobra"
 )
 
 var rootCmd = &cobra.Command{
-	Use:   "opencode",
+	Use:   "autoagent",
 	Short: "Terminal-based AI assistant for software development",
-	Long: `OpenCode is a powerful terminal-based AI assistant that helps with software development tasks.
+	Long: `AutoAgent is a powerful terminal-based AI assistant that helps with software development tasks.
 It provides an interactive chat interface with AI capabilities, code analysis, and LSP integration
 to assist developers in writing, debugging, and understanding code directly from the terminal.`,
 	Example: `
   # Run in interactive mode
-  opencode
+  autoagent
 
   # Run with debug logging
-  opencode -d
+  autoagent -d
 
   # Run with debug logging in a specific directory
-  opencode -d -c /path/to/project
+  autoagent -d -c /path/to/project
 
   # Print version
-  opencode -v
+  autoagent -v
 
   # Run a single non-interactive prompt
-  opencode -p "Explain the use of context in Go"
+  autoagent -p "Explain the use of context in Go"
 
   # Run a single non-interactive prompt with JSON output format
-  opencode -p "Explain the use of context in Go" -f json
+  autoagent -p "Explain the use of context in Go" -f json
   `,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// If the help flag is set, show the help message
@@ -305,7 +305,7 @@ func runDesktopMode(ctx context.Context, app *app.App) error {
 	}()
 
 	logging.Info("Desktop API server starting", "addr", addr)
-	fmt.Fprintf(os.Stderr, "OpenCode desktop API server listening on %s\n", addr)
+	fmt.Fprintf(os.Stderr, "AutoAgent desktop API server listening on %s\n", addr)
 	fmt.Fprintf(os.Stderr, "WebSocket: ws://127.0.0.1%s/ws\n", addr)
 	fmt.Fprintf(os.Stderr, "REST API:  http://127.0.0.1%s/api/\n", addr)
 

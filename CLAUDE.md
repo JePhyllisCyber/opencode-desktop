@@ -4,14 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-OpenCode is a Go terminal-based AI coding assistant (TUI). It connects to multiple LLM providers, streams responses, and gives the AI agent tools (bash, file edit, grep, glob, etc.) to operate on the user's codebase. The project is archived upstream and has moved to [Charm's Crush](https://github.com/charmbracelet/crush).
+AutoAgent is a Go terminal-based AI coding assistant (TUI). It connects to multiple LLM providers, streams responses, and gives the AI agent tools (bash, file edit, grep, glob, etc.) to operate on the user's codebase. The project is archived upstream and has moved to [Charm's Crush](https://github.com/charmbracelet/crush).
 
 ## Commands
 
 ```bash
 # Build CLI (original TUI)
-go build -o opencode
-# or: make cli  → go build -o opencode-cli ./cmd/cli/
+go build -o autoagent
+# or: make cli  → go build -o autoagent-cli ./cmd/cli/
 
 # Desktop (Wails frontend + Go backend)
 make dev          # hot reload (requires wails + npm)
@@ -19,21 +19,21 @@ make build-win    # Windows amd64
 make build-mac    # macOS universal binary (requires macOS + Xcode)
 
 # Run (interactive TUI)
-./opencode
+./autoagent
 
 # Run with debug logging
-./opencode -d
+./autoagent -d
 
 # Non-interactive single prompt (all permissions auto-approved)
-./opencode -p "explain main.go"
-./opencode -p "explain main.go" -f json   # JSON output
-./opencode -p "explain main.go" -q        # quiet (no spinner)
+./autoagent -p "explain main.go"
+./autoagent -p "explain main.go" -f json   # JSON output
+./autoagent -p "explain main.go" -q        # quiet (no spinner)
 
 # Desktop mode (API server for Tauri frontend on 127.0.0.1:47891)
-./opencode --desktop
+./autoagent --desktop
 
 # Run with specific working directory
-./opencode -c /path/to/project
+./autoagent -c /path/to/project
 
 # Run tests (uses stretchr/testify)
 go test ./...
@@ -144,13 +144,13 @@ Three tables: `sessions`, `messages` (parts as JSON string), `files`. Triggers m
 
 Bubble Tea architecture. Root `appModel` manages pages (Chat, Logs) and dialog overlays. Chat page uses `layout.SplitPane` (messages top, editor bottom, optional sidebar for file changes).
 
-Theme system (`internal/tui/theme/`): 11 themes (catppuccin, dracula, flexoki, gruvbox, monokai, onedark, opencode default, tokyonight, tron) implementing a `Theme` interface with `AdaptiveColor` per UI element.
+Theme system (`internal/tui/theme/`): 11 themes (catppuccin, dracula, flexoki, gruvbox, monokai, onedark, autoagent default, tokyonight, tron) implementing a `Theme` interface with `AdaptiveColor` per UI element.
 
-**Custom commands** (`internal/tui/components/dialog/custom_commands.go`): Loaded from `$XDG_CONFIG_HOME/opencode/commands/` (user, prefixed `user:`) and `.opencode/commands/` (project, prefixed `project:`). Each `.md` file becomes a command; supports `$NAME` argument placeholders. Subdirectories create namespaced IDs like `user:git:commit`.
+**Custom commands** (`internal/tui/components/dialog/custom_commands.go`): Loaded from `$XDG_CONFIG_HOME/autoagent/commands/` (user, prefixed `user:`) and `.autoagent/commands/` (project, prefixed `project:`). Each `.md` file becomes a command; supports `$NAME` argument placeholders. Subdirectories create namespaced IDs like `user:git:commit`.
 
 ### Config (`internal/config/`)
 
-Loads from `$HOME/.opencode.json`, `$XDG_CONFIG_HOME/opencode/.opencode.json`, and local `.opencode.json` using Viper. JSON format only.
+Loads from `$HOME/.autoagent.json`, `$XDG_CONFIG_HOME/autoagent/.autoagent.json`, and local `.autoagent.json` using Viper. JSON format only.
 
 Four agent roles: `coder`, `task`, `title`, `summarizer` — each with configurable model, maxTokens, and reasoningEffort.
 
@@ -170,7 +170,7 @@ Generic `Broker[T]` with `Subscribe()` / `Publish()`. Every service (session, me
 
 ### Context Paths
 
-Default files injected into prompts: `.github/copilot-instructions.md`, `.cursorrules`, `.cursor/rules/`, `CLAUDE.md`, `CLAUDE.local.md`, `opencode.md`, `opencode.local.md`, `OpenCode.md`, `OpenCode.local.md`, `OPENCODE.md`, `OPENCODE.local.md`.
+Default files injected into prompts: `.github/copilot-instructions.md`, `.cursorrules`, `.cursor/rules/`, `CLAUDE.md`, `CLAUDE.local.md`, `autoagent.md`, `autoagent.local.md`, `AutoAgent.md`, `AutoAgent.local.md`, `AUTOAGENT.md`, `AUTOAGENT.local.md`.
 
 ### Version and Build
 
@@ -180,14 +180,14 @@ Release scripts: `scripts/release` (bump version + git tag), `scripts/snapshot` 
 
 ## Key Conventions
 
-- **Go module**: `github.com/opencode-ai/opencode`
+- **Go module**: `github.com/autoagent-ai/autoagent`
 - **Test library**: `stretchr/testify` — use `require`/`assert` assertions
 - **Test coverage**: ~15 test files covering tools, diff, format, content, pubsub, prompt, theme, custom commands, fileutil
 - **No `.cursorrules` or `.github/copilot-instructions.md`** in this repo
 - **Patch format** (`internal/diff/patch.go`): custom `*** Begin Patch` / `*** End Patch` format with context-based chunk matching, not standard unified diff
 - **Tool permissions**: bash commands are classified as safe-read-only (auto-approved) or dangerous (requires user approval). See `internal/llm/tools/bash.go` for the classification lists.
 - **SQLC code gen**: SQL queries in `internal/db/sql/*.sql` → generated Go in `internal/db/*.sql.go`. Run `sqlc generate` after modifying SQL queries.
-- **LSP integration**: clients started in background by `app.New()`. Currently only diagnostics are exposed to AI tools. Configured per-language in `.opencode.json` under `lsp`.
+- **LSP integration**: clients started in background by `app.New()`. Currently only diagnostics are exposed to AI tools. Configured per-language in `.autoagent.json` under `lsp`.
 - **File utilities** (`internal/fileutil/`): uses `rg` (ripgrep) and `fzf` when available in `$PATH`, with Go fallback via `doublestar.GlobWalk`.
 - **Image support**: messages can contain `ImageURLContent` and `BinaryContent` parts (processed via `disintegration/imaging`).
 

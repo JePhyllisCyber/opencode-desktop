@@ -1,8 +1,8 @@
-# OpenCode Desktop Client — Implementation Plan
+# AutoAgent Desktop Client — Implementation Plan
 
 ## Context
 
-OpenCode 当前是一个纯终端 TUI 应用，基于 Bubble Tea 框架。用户需要操作终端快捷键、无法直观看到代码差异和文件变更、权限审批以纯文本呈现、只能使用单一模型。本计划设计一个桌面客户端，以图形界面解决以下四大痛点：
+AutoAgent 当前是一个纯终端 TUI 应用，基于 Bubble Tea 框架。用户需要操作终端快捷键、无法直观看到代码差异和文件变更、权限审批以纯文本呈现、只能使用单一模型。本计划设计一个桌面客户端，以图形界面解决以下四大痛点：
 
 1. **文件操作可视化** — 文件树浏览、代码 diff 高亮、多文件编辑预览
 2. **对话体验增强** — Markdown 渲染、代码高亮、图片支持、历史搜索、会话标签页
@@ -582,7 +582,7 @@ type CompareSession struct {
 ## 6. Directory Structure — New Files
 
 ```
-opencode-main/
+autoagent-main/
 ├── cmd/root.go                          # MODIFY: add --desktop flag
 ├── internal/
 │   ├── app/app.go                       # MODIFY: add NewDesktop()
@@ -645,7 +645,7 @@ Frontend:
 - [ ] SessionList sidebar
 - [ ] StatusBar
 
-**Verification**: 启动 `opencode --desktop`，Tauri 窗口打开，能创建会话、发送消息、看到流式响应、审批权限。
+**Verification**: 启动 `autoagent --desktop`，Tauri 窗口打开，能创建会话、发送消息、看到流式响应、审批权限。
 
 ### Phase 2: File Visualization + Diff (1.5 weeks)
 

@@ -3,10 +3,10 @@ package api
 import (
 	"context"
 
-	"github.com/opencode-ai/opencode/internal/app"
+	"github.com/JePhyllisCyber/AutoAgent/internal/app"
 )
 
-// BridgePubSub connects all OpenCode pubsub brokers to the WebSocket hub
+// BridgePubSub connects all AutoAgent pubsub brokers to the WebSocket hub
 func BridgePubSub(ctx context.Context, app *app.App, hub *WebSocketHub) {
 	go bridgeSessions(ctx, app, hub)
 	go bridgeMessages(ctx, app, hub)

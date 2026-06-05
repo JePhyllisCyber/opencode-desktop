@@ -8,13 +8,13 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/opencode-ai/opencode/internal/config"
-	"github.com/opencode-ai/opencode/internal/diff"
-	"github.com/opencode-ai/opencode/internal/history"
-	"github.com/opencode-ai/opencode/internal/pubsub"
-	"github.com/opencode-ai/opencode/internal/session"
-	"github.com/opencode-ai/opencode/internal/tui/styles"
-	"github.com/opencode-ai/opencode/internal/tui/theme"
+	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/diff"
+	"github.com/JePhyllisCyber/AutoAgent/internal/history"
+	"github.com/JePhyllisCyber/AutoAgent/internal/pubsub"
+	"github.com/JePhyllisCyber/AutoAgent/internal/session"
+	"github.com/JePhyllisCyber/AutoAgent/internal/tui/styles"
+	"github.com/JePhyllisCyber/AutoAgent/internal/tui/theme"
 )
 
 type sidebarCmp struct {

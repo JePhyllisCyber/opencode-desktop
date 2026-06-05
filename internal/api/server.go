@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/opencode-ai/opencode/internal/app"
+	"github.com/JePhyllisCyber/AutoAgent/internal/app"
 )
 
 // Server is the HTTP + WebSocket server for the desktop client

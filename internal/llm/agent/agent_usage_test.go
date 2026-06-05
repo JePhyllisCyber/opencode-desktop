@@ -3,8 +3,8 @@ package agent
 import (
 	"testing"
 
-	"github.com/opencode-ai/opencode/internal/llm/provider"
-	"github.com/opencode-ai/opencode/internal/session"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/provider"
+	"github.com/JePhyllisCyber/AutoAgent/internal/session"
 	"github.com/stretchr/testify/assert"
 )
 

@@ -3,7 +3,7 @@ package message
 import (
 	"testing"
 
-	"github.com/opencode-ai/opencode/internal/llm/models"
+	"github.com/JePhyllisCyber/AutoAgent/internal/llm/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

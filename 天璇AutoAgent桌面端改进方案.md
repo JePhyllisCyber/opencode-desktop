@@ -1,6 +1,6 @@
 # 天璇AutoAgent桌面端改进方案
 
-> 基于 OpenCode 桌面端现有代码的深度改造计划，目标：单文件一键启动的原生桌面应用。
+> 基于 AutoAgent 桌面端现有代码的深度改造计划，目标：单文件一键启动的原生桌面应用。
 
 ---
 
@@ -8,10 +8,10 @@
 
 | 维度 | 现状 | 问题 |
 |------|------|------|
-| **运行方式** | Go 后端（`opencode --desktop`）+ React 前端（`npm run dev`）两个进程 | 用户需手动启动两个服务，开发体验 |
+| **运行方式** | Go 后端（`autoagent --desktop`）+ React 前端（`npm run dev`）两个进程 | 用户需手动启动两个服务，开发体验 |
 | **打包方式** | 无 Tauri 壳，前端仅浏览器访问 | 非原生应用，无桌面集成 |
-| **品牌标识** | 标题为 "⌬ OpenCode"，无欢迎页 | 无品牌化体验 |
-| **模型配置** | 仅通过 `.opencode.json` 文件手动编辑 | 非技术用户无法配置 |
+| **品牌标识** | 标题为 "⌬ AutoAgent"，无欢迎页 | 无品牌化体验 |
+| **模型配置** | 仅通过 `.autoagent.json` 文件手动编辑 | 非技术用户无法配置 |
 | **本地模型** | 支持 LM Studio（需设 `LOCAL_ENDPOINT` 环境变量） | 配置不直观，无自动发现 |
 | **代理接口** | 不支持 cc switch | 需新增 |
 | **安装方式** | `go build` 或 `brew install` | 无安装向导、无环境初始化 |
@@ -83,7 +83,7 @@
 在项目根目录创建 Wails 壳：
 
 ```
-opencode-main/
+autoagent-main/
 ├── main.go                    # 改造：Wails 入口
 ├── app.go                     # 新增：Wails App 绑定
 ├── wails.json                 # 新增：Wails 配置
@@ -115,9 +115,9 @@ import (
     "embed"
     "log"
 
-    "github.com/opencode-ai/opencode/internal/app"
-    "github.com/opencode-ai/opencode/internal/config"
-    "github.com/opencode-ai/opencode/internal/db"
+    "github.com/autoagent-ai/autoagent/internal/app"
+    "github.com/autoagent-ai/autoagent/internal/config"
+    "github.com/autoagent-ai/autoagent/internal/db"
     "github.com/wailsapp/wails/v2"
     "github.com/wailsapp/wails/v2/pkg/options"
     "github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -1020,7 +1020,7 @@ type ProxyConfig struct {
 }
 ```
 
-配置示例（`.opencode.json`）：
+配置示例（`.autoagent.json`）：
 
 ```json
 {
@@ -1209,7 +1209,7 @@ type ProxyTestResult struct {
 ## 五、目录结构变化总览
 
 ```
-opencode-main/
+autoagent-main/
 ├── main.go                      # 改造：Wails 入口
 ├── app.go                       # 新增：Wails Go↔JS 绑定层
 ├── wails.json                   # 新增：Wails 配置

@@ -1,6 +1,6 @@
 package main
 
-import "github.com/opencode-ai/opencode/cmd"
+import "github.com/JePhyllisCyber/AutoAgent/cmd"
 
 func main() {
 	cmd.Execute()
