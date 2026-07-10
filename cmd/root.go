@@ -4,14 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/signal"
 	"sync"
-	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	zone "github.com/lrstanley/bubblezone"
-	"github.com/JePhyllisCyber/AutoAgent/internal/api"
 	"github.com/JePhyllisCyber/AutoAgent/internal/app"
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
 	"github.com/JePhyllisCyber/AutoAgent/internal/db"
@@ -116,11 +113,6 @@ to assist developers in writing, debugging, and understanding code directly from
 			// Run non-interactive flow using the App method
 			return app.RunNonInteractive(ctx, prompt, outputFormat, quiet)
 		}
-			// Desktop mode: start API server for Tauri frontend
-			desktop, _ := cmd.Flags().GetBool("desktop")
-			if desktop {
-				return runDesktopMode(ctx, app)
-			}
 
 		// Interactive mode
 		// Set up the TUI
@@ -286,43 +278,6 @@ func setupSubscriptions(app *app.App, parentCtx context.Context) (chan tea.Msg, 
 	return ch, cleanupFunc
 }
 
-// runDesktopMode starts the API server for the Tauri desktop frontend
-func runDesktopMode(ctx context.Context, app *app.App) error {
-	addr := "127.0.0.1:47891"
-	srv := api.NewServer(app, addr)
-
-	// Handle graceful shutdown on SIGINT/SIGTERM
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
-
-	serverCtx, serverCancel := context.WithCancel(ctx)
-	defer serverCancel()
-
-	// Start the API server (blocks until context is done)
-	serverDone := make(chan error, 1)
-	go func() {
-		serverDone <- srv.Start(serverCtx)
-	}()
-
-	logging.Info("Desktop API server starting", "addr", addr)
-	fmt.Fprintf(os.Stderr, "AutoAgent desktop API server listening on %s\n", addr)
-	fmt.Fprintf(os.Stderr, "WebSocket: ws://127.0.0.1%s/ws\n", addr)
-	fmt.Fprintf(os.Stderr, "REST API:  http://127.0.0.1%s/api/\n", addr)
-
-	select {
-	case <-sigCh:
-		logging.Info("Received shutdown signal")
-		serverCancel()
-	case err := <-serverDone:
-		if err != nil {
-			logging.Error("Server error", "error", err)
-			return err
-		}
-	}
-
-	return nil
-}
-
 func Execute() {
 	err := rootCmd.Execute()
 	if err != nil {
@@ -343,9 +298,6 @@ func init() {
 
 	// Add quiet flag to hide spinner in non-interactive mode
 	rootCmd.Flags().BoolP("quiet", "q", false, "Hide spinner in non-interactive mode")
-
-	// Add desktop mode flag
-	rootCmd.Flags().Bool("desktop", false, "Start desktop API server for Tauri frontend")
 
 	// Register custom validation for the format flag
 	rootCmd.RegisterFlagCompletionFunc("output-format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

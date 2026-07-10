@@ -11,6 +11,7 @@ import { useSessionStore, useMessageStore, useAgentStore, usePermissionStore, us
 import { WelcomePage } from './components/welcome/WelcomePage'
 import { AppShell } from './components/layout/AppShell'
 import { Settings } from 'lucide-react'
+import tianxuanLogo from '@/assets/logo.png'
 
 export default function App() {
   const [loading, setLoading] = useState(true)
@@ -177,7 +178,8 @@ export default function App() {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-background">
         <div className="text-center space-y-4">
-          <div className="w-12 h-12 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
+          <img src={tianxuanLogo} alt="天璇AutoAgent" className="w-16 h-16 rounded-2xl mx-auto shadow-lg shadow-blue-500/20" />
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm text-muted-foreground">正在初始化天璇AutoAgent...</p>
         </div>
       </div>

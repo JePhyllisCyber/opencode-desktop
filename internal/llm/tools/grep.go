@@ -16,6 +16,7 @@ import (
 
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
 	"github.com/JePhyllisCyber/AutoAgent/internal/fileutil"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
 )
 
 type GrepParams struct {
@@ -37,7 +38,9 @@ type GrepResponseMetadata struct {
 	Truncated       bool `json:"truncated"`
 }
 
-type grepTool struct{}
+type grepTool struct {
+	permissions permission.Service
+}
 
 const (
 	GrepToolName    = "grep"
@@ -79,8 +82,8 @@ TIPS:
 - Use literal_text=true when searching for exact text containing special characters like dots, parentheses, etc.`
 )
 
-func NewGrepTool() BaseTool {
-	return &grepTool{}
+func NewGrepTool(permissions permission.Service) BaseTool {
+	return &grepTool{permissions: permissions}
 }
 
 func (g *grepTool) Info() ToolInfo {
@@ -140,6 +143,32 @@ func (g *grepTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 	searchPath := params.Path
 	if searchPath == "" {
 		searchPath = config.WorkingDirectory()
+	}
+
+	// Gate: grep returns matched line CONTENTS, so searching outside the
+	// project is a content-read primitive that can exfiltrate local secrets
+	// (e.g. `grep AWS_KEY ~/.aws/credentials`). Fail closed like the view tool.
+	absSearch := searchPath
+	if !filepath.IsAbs(absSearch) {
+		absSearch = filepath.Join(config.WorkingDirectory(), searchPath)
+	}
+	if g.permissions != nil && !isPathInDir(absSearch, config.WorkingDirectory()) {
+		sessionID, messageID := GetContextValues(ctx)
+		if sessionID == "" || messageID == "" {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
+		p := g.permissions.Request(
+			permission.CreatePermissionRequest{
+				SessionID:   sessionID,
+				Path:        absSearch,
+				ToolName:    GrepToolName,
+				Action:      "search",
+				Description: fmt.Sprintf("Search outside the project: %s", absSearch),
+			},
+		)
+		if !p {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
 	}
 
 	matches, truncated, err := searchFiles(searchPattern, searchPath, params.Include, 100)

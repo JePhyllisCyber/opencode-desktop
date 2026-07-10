@@ -13,7 +13,7 @@ import (
 )
 
 func TestGrepTool_Info(t *testing.T) {
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	info := tool.Info()
 
 	assert.Equal(t, GrepToolName, info.Name)
@@ -30,7 +30,7 @@ func TestGrepTool_Run_BasicSearch(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "util.go"), []byte("package main\n\nfunc helper() {\n\treturn\n}\n"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "readme.txt"), []byte("This is a readme\n"), 0644))
 
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	params := GrepParams{Pattern: "package main", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -45,7 +45,7 @@ func TestGrepTool_Run_EmptyPattern(t *testing.T) {
 	tempDir := t.TempDir()
 	_, _ = config.Load(tempDir, false)
 
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	params := GrepParams{Pattern: "", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -61,7 +61,7 @@ func TestGrepTool_Run_NoMatches(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "main.go"), []byte("package main\n"), 0644))
 
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	params := GrepParams{Pattern: "nonexistent_pattern_xyz", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestGrepTool_Run_LiteralText(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "test.go"), []byte("func test() { x.y.z() }\n"), 0644))
 
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	params := GrepParams{Pattern: "x.y.z", Path: tempDir, LiteralText: true}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestGrepTool_Run_IncludeFilter(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "main.go"), []byte("import \"fmt\"\n"), 0644))
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "main.js"), []byte("import \"fmt\"\n"), 0644))
 
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	params := GrepParams{Pattern: "import", Path: tempDir, Include: "*.go"}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -106,7 +106,7 @@ func TestGrepTool_Run_IncludeFilter(t *testing.T) {
 }
 
 func TestGrepTool_Run_InvalidJSON(t *testing.T) {
-	tool := NewGrepTool()
+	tool := NewGrepTool(nil)
 	resp, err := tool.Run(context.Background(), ToolCall{Name: GrepToolName, Input: "bad json"})
 	require.NoError(t, err)
 	assert.Contains(t, resp.Content, "error parsing parameters")

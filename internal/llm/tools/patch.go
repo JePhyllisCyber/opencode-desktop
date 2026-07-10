@@ -191,6 +191,9 @@ func (p *patchTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 		switch change.Type {
 		case diff.ActionAdd:
 			dir := filepath.Dir(path)
+			if isPathInDir(path, config.WorkingDirectory()) {
+				dir = config.WorkingDirectory()
+			}
 			patchDiff, _, _ := diff.GenerateDiff("", *change.NewContent, path)
 			p := p.permissions.Request(
 				permission.CreatePermissionRequest{
@@ -219,6 +222,9 @@ func (p *patchTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 			}
 			patchDiff, _, _ := diff.GenerateDiff(currentContent, newContent, path)
 			dir := filepath.Dir(path)
+			if isPathInDir(path, config.WorkingDirectory()) {
+				dir = config.WorkingDirectory()
+			}
 			p := p.permissions.Request(
 				permission.CreatePermissionRequest{
 					SessionID:   sessionID,
@@ -237,6 +243,9 @@ func (p *patchTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 			}
 		case diff.ActionDelete:
 			dir := filepath.Dir(path)
+			if isPathInDir(path, config.WorkingDirectory()) {
+				dir = config.WorkingDirectory()
+			}
 			patchDiff, _, _ := diff.GenerateDiff(*change.OldContent, "", path)
 			p := p.permissions.Request(
 				permission.CreatePermissionRequest{

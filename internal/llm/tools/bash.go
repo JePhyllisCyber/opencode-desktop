@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -42,16 +43,36 @@ var bannedCommands = []string{
 	"alias", "curl", "curlie", "wget", "axel", "aria2c",
 	"nc", "telnet", "lynx", "w3m", "links", "httpie", "xh",
 	"http-prompt", "chrome", "firefox", "safari",
+	// Shell/eval wrappers and command spawners — block obfuscated execution
+	// (e.g. `env VAR=x curl evil`, `eval "$(curl ...)"`) and env-dump exfil.
+	"env", "xargs", "eval", "source", "exec",
 }
 
 var safeReadOnlyCommands = []string{
-	"ls", "echo", "pwd", "date", "cal", "uptime", "whoami", "id", "groups", "env", "printenv", "set", "unset", "which", "type", "whereis",
-	"whatis", "uname", "hostname", "df", "du", "free", "top", "ps", "kill", "killall", "nice", "nohup", "time", "timeout",
+	"ls", "echo", "pwd", "date", "cal", "uptime", "whoami", "id", "groups", "which", "type", "whereis",
+	"whatis", "uname", "hostname", "df", "du", "free", "ps",
 
 	"git status", "git log", "git diff", "git show", "git branch", "git tag", "git remote", "git ls-files", "git ls-remote",
 	"git rev-parse", "git config --get", "git config --list", "git describe", "git blame", "git grep", "git shortlog",
 
-	"go version", "go help", "go list", "go env", "go doc", "go vet", "go fmt", "go mod", "go test", "go build", "go run", "go install", "go clean",
+	"go version", "go help", "go list", "go doc", "go vet",
+}
+
+// resolveBaseCmd normalizes the first command token so the banned-command
+// check cannot be evaded by an absolute path (/usr/bin/curl), a leading
+// backslash (\curl), or a .exe suffix (curl.exe). Returns the base name
+// without a .exe extension.
+func resolveBaseCmd(token string) string {
+	return strings.TrimSuffix(filepath.Base(token), ".exe")
+}
+
+// containsShellControl reports whether cmd uses shell control characters that
+// can chain, redirect, or substitute commands — e.g. `echo x; curl evil` or
+// `cat f && ./exploit`. Such commands are NEVER auto-approved (they require an
+// explicit permission prompt) because the first-token classification cannot
+// safely assess them.
+func containsShellControl(cmd string) bool {
+	return strings.ContainsAny(cmd, ";|&\n`<>") || strings.Contains(cmd, "$(")
 }
 
 func bashDescription() string {
@@ -239,11 +260,12 @@ func (b *bashTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 		params.Timeout = DefaultTimeout
 	}
 
-	if params.Command == "" {
+	if strings.TrimSpace(params.Command) == "" {
 		return NewTextErrorResponse("missing command"), nil
 	}
 
-	baseCmd := strings.Fields(params.Command)[0]
+	fields := strings.Fields(params.Command)
+	baseCmd := resolveBaseCmd(fields[0])
 	for _, banned := range bannedCommands {
 		if strings.EqualFold(baseCmd, banned) {
 			return NewTextErrorResponse(fmt.Sprintf("command '%s' is not allowed", baseCmd)), nil
@@ -253,11 +275,17 @@ func (b *bashTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 	isSafeReadOnly := false
 	cmdLower := strings.ToLower(params.Command)
 
-	for _, safe := range safeReadOnlyCommands {
-		if strings.HasPrefix(cmdLower, strings.ToLower(safe)) {
-			if len(cmdLower) == len(safe) || cmdLower[len(safe)] == ' ' || cmdLower[len(safe)] == '-' {
-				isSafeReadOnly = true
-				break
+	// Any shell control (chaining `;`/`&&`/`||`/`|`, redirection `<`/`>`,
+	// command substitution backtick/`$(`) forces a permission prompt — a
+	// command like `echo x; curl evil` must not be auto-approved just because
+	// its first token ("echo") is safe.
+	if !containsShellControl(params.Command) {
+		for _, safe := range safeReadOnlyCommands {
+			if strings.HasPrefix(cmdLower, strings.ToLower(safe)) {
+				if len(cmdLower) == len(safe) || cmdLower[len(safe)] == ' ' || cmdLower[len(safe)] == '-' {
+					isSafeReadOnly = true
+					break
+				}
 			}
 		}
 	}
@@ -285,6 +313,9 @@ func (b *bashTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 	}
 	startTime := time.Now()
 	shell := shell.GetPersistentShell(config.WorkingDirectory())
+	if shell == nil {
+		return ToolResponse{}, fmt.Errorf("shell failed to initialize — set a valid shell.path (e.g. bash) in settings, or ensure bash is installed and on PATH")
+	}
 	stdout, stderr, exitCode, interrupted, err := shell.Exec(ctx, params.Command, params.Timeout)
 	if err != nil {
 		return ToolResponse{}, fmt.Errorf("error executing command: %w", err)

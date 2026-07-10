@@ -30,7 +30,7 @@ export type ContentPart =
   | { type: 'binary'; data: { path: string; mime_type: string } }
   | { type: 'tool_call'; data: ToolCallData }
   | { type: 'tool_result'; data: ToolResultData }
-  | { type: 'finish'; data: { reason: string; time: number } };
+  | { type: 'finish'; data: { reason: string; time: number; error?: string } };
 
 export interface ToolCallData {
   id: string;
@@ -73,8 +73,6 @@ export interface FileChange {
   session_id: string;
   path: string;
   version: string;
-  additions?: number;
-  removals?: number;
   created_at: number;
   updated_at: number;
 }

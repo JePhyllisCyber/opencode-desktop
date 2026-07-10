@@ -29,8 +29,9 @@ make build-mac    # macOS universal binary (requires macOS + Xcode)
 ./autoagent -p "explain main.go" -f json   # JSON output
 ./autoagent -p "explain main.go" -q        # quiet (no spinner)
 
-# Desktop mode (API server for Tauri frontend on 127.0.0.1:47891)
-./autoagent --desktop
+# Desktop app: built with Wails (see `make dev` / `make build-win`).
+# The React/TypeScript frontend talks to the Go backend via Wails IPC bindings
+# on the WailsApp struct in app.go — there is no separate HTTP/WebSocket server.
 
 # Run with specific working directory
 ./autoagent -c /path/to/project
@@ -72,15 +73,15 @@ User types in TUI → chatPage.sendMessage() → CoderAgent.Run(ctx, sessionID, 
 2. Discovers MCP tools via `agent.GetMcpTools()` (30s timeout)
 3. Interactive mode: creates Bubble Tea program, wires 5 pubsub subscriptions (logging, sessions, messages, permissions, agent events) into TUI via `program.Send()`
 4. Non-interactive mode (`-p`): calls `app.RunNonInteractive()`, auto-approves all permissions
-5. Desktop mode (`--desktop`): starts HTTP+WebSocket API server at `127.0.0.1:47891` for Tauri frontend
+5. Desktop app: a Wails v2 window whose React/TypeScript frontend (`frontend/`) calls Go via Wails IPC bindings on the `WailsApp` struct in `app.go`. The same 5 pubsub brokers are bridged to the frontend via `wailsRuntime.EventsEmit` in `bridgePubSubEvents`. There is no separate HTTP/WebSocket server.
 
-### Desktop API Server (`internal/api/`)
+### Desktop Frontend Bridge (`app.go`)
 
-REST + WebSocket server for a desktop GUI frontend. REST routes cover sessions, messages, files, models, permissions, config, and tools. WebSocket (`/ws`) bridges all 5 pubsub brokers to clients with session-scoped subscriptions. Types in `types.go` map domain objects to JSON with a discriminated-union `type` field for content parts.
+The `WailsApp` struct exposes bound methods (`ListSessions`, `SendMessage`, `GetConfig`, `SaveProxyConfig`, `ListModels`, permission grant/deny, skills, etc.) auto-generated as JS bindings in `wailsjs/go/main/WailsApp.js`. Because Go domain structs use PascalCase without JSON tags, hand-rolled snake_case map converters (`sessionToMap`, `messageToMap`, `partToMap`, `fileToMap`, `agentEventToMap`) bridge them to the TypeScript types in `frontend/src/lib/types.ts`. `bridgePubSubEvents` subscribes to the session/message/agent/permission/history brokers and forwards each event to the frontend as a Wails event.
 
 ### Agent System (`internal/llm/agent/`)
 
-The `agent.Service` interface: `Run()`, `Cancel()`, `IsBusy()`, `Update()` (hot-swap model), `Summarize()`.
+The `agent.Service` interface: `Run()`, `Cancel()`, `IsBusy()`, `Update()` (hot-swap model), `ReloadProvider()` (rebuild provider from current config, e.g. after a proxy change), `Summarize()`.
 
 The agent loop in `Run()`:
 - First message triggers async title generation
@@ -166,7 +167,7 @@ Session and message services follow the same pattern: interface embedding `pubsu
 
 ### PubSub (`internal/pubsub/`)
 
-Generic `Broker[T]` with `Subscribe()` / `Publish()`. Every service (session, message, history, permission, agent) embeds a broker. The TUI and API server both subscribe to all brokers for reactive updates.
+Generic `Broker[T]` with `Subscribe()` / `Publish()`. Every service (session, message, history, permission, agent) embeds a broker. The TUI and the desktop frontend bridge both subscribe to all brokers for reactive updates.
 
 ### Context Paths
 
@@ -180,7 +181,7 @@ Release scripts: `scripts/release` (bump version + git tag), `scripts/snapshot` 
 
 ## Key Conventions
 
-- **Go module**: `github.com/autoagent-ai/autoagent`
+- **Go module**: `github.com/JePhyllisCyber/AutoAgent`
 - **Test library**: `stretchr/testify` — use `require`/`assert` assertions
 - **Test coverage**: ~15 test files covering tools, diff, format, content, pubsub, prompt, theme, custom commands, fileutil
 - **No `.cursorrules` or `.github/copilot-instructions.md`** in this repo

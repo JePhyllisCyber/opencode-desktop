@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -22,6 +23,20 @@ type PersistentShell struct {
 	cwd          string
 	mu           sync.Mutex
 	commandQueue chan *commandExecution
+	closeOnce    sync.Once
+}
+
+// markDead flips isAlive to false and closes the command queue exactly once.
+// Both the command-processor goroutine (on panic) and the cmd.Wait goroutine
+// (on process exit) route through here, so the channel can never be closed
+// twice (which would panic) and producers can observe death under the lock.
+func (s *PersistentShell) markDead() {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.isAlive = false
+		s.mu.Unlock()
+		close(s.commandQueue)
+	})
 }
 
 type commandExecution struct {
@@ -42,45 +57,99 @@ type commandResult struct {
 var (
 	shellInstance     *PersistentShell
 	shellInstanceOnce sync.Once
+	shellMu           sync.Mutex
 )
 
 func GetPersistentShell(workingDir string) *PersistentShell {
+	shellMu.Lock()
+	defer shellMu.Unlock()
 	shellInstanceOnce.Do(func() {
 		shellInstance = newPersistentShell(workingDir)
 	})
 
 	if shellInstance == nil {
 		shellInstance = newPersistentShell(workingDir)
-	} else if !shellInstance.isAlive {
-		shellInstance = newPersistentShell(shellInstance.cwd)
+	} else {
+		shellInstance.mu.Lock()
+		alive := shellInstance.isAlive
+		cwd := shellInstance.cwd
+		shellInstance.mu.Unlock()
+		if !alive {
+			shellInstance = newPersistentShell(cwd)
+		}
 	}
 
 	return shellInstance
+}
+
+// resolveShellPath picks a shell binary that actually exists on the host and
+// returns sensible default args for it. Resolution order:
+//  1. the configured/explicit path, if it resolves via LookPath or exists on disk;
+//  2. a PATH lookup for "bash" (finds Git Bash on Windows when Git is installed);
+//  3. well-known Git Bash install locations (Windows only);
+//  4. powershell.exe / cmd.exe as a last-resort Windows fallback;
+//  5. the original path (or "/bin/bash" if empty) on Unix.
+//
+// This exists because the MSYS-style SHELL env ("/bin/bash.exe") inherited under
+// Git Bash is not a valid Win32 path and would otherwise make cmd.Start() fail.
+func resolveShellPath(shellPath string) (string, []string) {
+	bashArgs := []string{"-l"}
+	if shellPath != "" {
+		if _, err := exec.LookPath(shellPath); err == nil {
+			return shellPath, bashArgs
+		}
+		if fi, err := os.Stat(shellPath); err == nil && !fi.IsDir() {
+			return shellPath, bashArgs
+		}
+	}
+	if p, err := exec.LookPath("bash"); err == nil {
+		return p, bashArgs
+	}
+	if runtime.GOOS == "windows" {
+		for _, candidate := range []string{
+			`C:\Program Files\Git\bin\bash.exe`,
+			`C:\Program Files\Git\usr\bin\bash.exe`,
+			`C:\Program Files (x86)\Git\bin\bash.exe`,
+			`C:\Program Files (x86)\Git\usr\bin\bash.exe`,
+		} {
+			if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() {
+				return candidate, bashArgs
+			}
+		}
+		if p, err := exec.LookPath("powershell.exe"); err == nil {
+			return p, []string{"-NoLogo"}
+		}
+		return "cmd.exe", nil
+	}
+	if shellPath == "" {
+		return "/bin/bash", bashArgs
+	}
+	return shellPath, bashArgs
 }
 
 func newPersistentShell(cwd string) *PersistentShell {
 	// Get shell configuration from config
 	cfg := config.Get()
 	
-	// Default to environment variable if config is not set or nil
+	// Source order: explicit config > SHELL env > "/bin/bash".
 	var shellPath string
 	var shellArgs []string
-	
 	if cfg != nil {
 		shellPath = cfg.Shell.Path
 		shellArgs = cfg.Shell.Args
 	}
-	
 	if shellPath == "" {
 		shellPath = os.Getenv("SHELL")
-		if shellPath == "" {
-			shellPath = "/bin/bash"
-		}
 	}
-	
-	// Default shell args
+
+	// Resolve to a binary that actually exists on this host. On Windows the
+	// inherited SHELL env (e.g. "/bin/bash.exe") is an MSYS path a native
+	// process cannot exec — without this, cmd.Start() fails, newPersistentShell
+	// returns nil, and the bash tool panics dereferencing the nil receiver.
+	resolvedPath, defaultArgs := resolveShellPath(shellPath)
+	shellPath = resolvedPath
 	if len(shellArgs) == 0 {
-		shellArgs = []string{"-l"}
+		shellArgs = defaultArgs
 	}
 
 	cmd := exec.Command(shellPath, shellArgs...)
@@ -110,20 +179,15 @@ func newPersistentShell(cwd string) *PersistentShell {
 		defer func() {
 			if r := recover(); r != nil {
 				fmt.Fprintf(os.Stderr, "Panic in shell command processor: %v\n", r)
-				shell.isAlive = false
-				close(shell.commandQueue)
+				shell.markDead()
 			}
 		}()
 		shell.processCommands()
 	}()
 
 	go func() {
-		err := cmd.Wait()
-		if err != nil {
-			// Log the error if needed
-		}
-		shell.isAlive = false
-		close(shell.commandQueue)
+		_ = cmd.Wait()
+		shell.markDead()
 	}()
 
 	return shell
@@ -243,12 +307,32 @@ echo $EXEC_EXIT_CODE > %s
 	}
 }
 
+// killChildren terminates the command the shell is currently executing, so
+// that a cancelled/timed-out call actually stops instead of running orphaned.
+//
+// On Unix we enumerate the shell's direct children (pgrep -P) and signal them.
+// On Windows pgrep does not exist, so the old code was a silent no-op: a
+// timed-out command kept running in the background. We instead query the
+// shell's direct children via PowerShell's CIM provider (wmic is gone on
+// Windows 11 24H2+) and taskkill /T each one. We deliberately do NOT kill the
+// shell process itself, so its cwd/env survive for subsequent commands.
 func (s *PersistentShell) killChildren() {
 	if s.cmd == nil || s.cmd.Process == nil {
 		return
 	}
+	pid := fmt.Sprintf("%d", s.cmd.Process.Pid)
 
-	pgrepCmd := exec.Command("pgrep", "-P", fmt.Sprintf("%d", s.cmd.Process.Pid))
+	if runtime.GOOS == "windows" {
+		for _, child := range windowsChildPIDs(pid) {
+			// /T takes the child's whole subtree (pipes spawn subshells); /F
+			// force-kills (equivalent to SIGKILL) so a stuck process can't
+			// ignore it.
+			_ = exec.Command("taskkill", "/F", "/T", "/PID", child).Run()
+		}
+		return
+	}
+
+	pgrepCmd := exec.Command("pgrep", "-P", pid)
 	output, err := pgrepCmd.Output()
 	if err != nil {
 		return
@@ -256,32 +340,66 @@ func (s *PersistentShell) killChildren() {
 
 	for pidStr := range strings.SplitSeq(string(output), "\n") {
 		if pidStr = strings.TrimSpace(pidStr); pidStr != "" {
-			var pid int
-			fmt.Sscanf(pidStr, "%d", &pid)
-			if pid > 0 {
-				proc, err := os.FindProcess(pid)
+			var child int
+			fmt.Sscanf(pidStr, "%d", &child)
+			if child > 0 {
+				proc, err := os.FindProcess(child)
 				if err == nil {
-					proc.Signal(syscall.SIGTERM)
+					proc.Signal(syscall.SIGKILL)
 				}
 			}
 		}
 	}
 }
 
+// windowsChildPIDs returns the PIDs whose parent process is the given PID,
+// queried via PowerShell's CIM provider. Returns nil on any error (the caller
+// treats a nil result as "nothing to kill").
+func windowsChildPIDs(pid string) []string {
+	// pid is our own Process.Pid (an integer), so interpolating it into the
+	// filter string is safe — no injection surface.
+	cmd := exec.Command("powershell", "-NoProfile", "-Command",
+		fmt.Sprintf("Get-CimInstance Win32_Process -Filter \"ParentProcessId=%s\" | ForEach-Object { $_.ProcessId }", pid))
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(out))
+}
+
 func (s *PersistentShell) Exec(ctx context.Context, command string, timeoutMs int) (string, string, int, bool, error) {
-	if !s.isAlive {
+	s.mu.Lock()
+	alive := s.isAlive
+	s.mu.Unlock()
+	if !alive {
 		return "", "Shell is not alive", 1, false, errors.New("shell is not alive")
 	}
 
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 
-	resultChan := make(chan commandResult)
-	s.commandQueue <- &commandExecution{
+	// Buffered so the recover path below can always write the result even if
+	// nobody is currently reading.
+	resultChan := make(chan commandResult, 1)
+	ce := &commandExecution{
 		command:    command,
 		timeout:    timeout,
 		resultChan: resultChan,
 		ctx:        ctx,
 	}
+	// Guard against the race where the shell dies and commandQueue is closed
+	// between the isAlive check above and this send (send-on-closed panics).
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				resultChan <- commandResult{
+					stderr:   "Shell is not alive",
+					exitCode: 1,
+					err:      errors.New("shell is not alive"),
+				}
+			}
+		}()
+		s.commandQueue <- ce
+	}()
 
 	result := <-resultChan
 	return result.stdout, result.stderr, result.exitCode, result.interrupted, result.err
@@ -289,16 +407,20 @@ func (s *PersistentShell) Exec(ctx context.Context, command string, timeoutMs in
 
 func (s *PersistentShell) Close() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !s.isAlive {
+	alive := s.isAlive
+	s.mu.Unlock()
+	if !alive {
 		return
 	}
 
-	s.stdin.Write([]byte("exit\n"))
+	if s.stdin != nil {
+		s.stdin.Write([]byte("exit\n"))
+	}
+	if s.cmd != nil && s.cmd.Process != nil {
+		s.cmd.Process.Kill()
+	}
 
-	s.cmd.Process.Kill()
-	s.isAlive = false
+	s.markDead()
 }
 
 func shellQuote(s string) string {

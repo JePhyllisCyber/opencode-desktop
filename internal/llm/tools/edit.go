@@ -136,24 +136,21 @@ func (e *editTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 		params.FilePath = filepath.Join(wd, params.FilePath)
 	}
 
-	var response ToolResponse
-	var err error
-
-	if params.OldString == "" {
-		response, err = e.createNewFile(ctx, params.FilePath, params.NewString)
-		if err != nil {
-			return response, err
-		}
+	// Mutually-exclusive operations, each returning explicitly. Previously the
+	// branches were non-exclusive and lacked early returns: a create-file call
+	// (old_string empty) ran createNewFile, then FELL THROUGH into
+	// replaceContent(path, "", content), which reported a spurious "old_string
+	// appears multiple times" error AFTER the file had already been written.
+	switch {
+	case params.OldString == "" && params.NewString != "":
+		return e.createNewFile(ctx, params.FilePath, params.NewString)
+	case params.NewString == "" && params.OldString != "":
+		return e.deleteContent(ctx, params.FilePath, params.OldString)
+	case params.OldString == "" && params.NewString == "":
+		return NewTextErrorResponse("old_string and new_string are both empty — nothing to do"), nil
 	}
 
-	if params.NewString == "" {
-		response, err = e.deleteContent(ctx, params.FilePath, params.OldString)
-		if err != nil {
-			return response, err
-		}
-	}
-
-	response, err = e.replaceContent(ctx, params.FilePath, params.OldString, params.NewString)
+	response, err := e.replaceContent(ctx, params.FilePath, params.OldString, params.NewString)
 	if err != nil {
 		return response, err
 	}
@@ -198,7 +195,7 @@ func (e *editTool) createNewFile(ctx context.Context, filePath, content string) 
 	)
 	rootDir := config.WorkingDirectory()
 	permissionPath := filepath.Dir(filePath)
-	if strings.HasPrefix(filePath, rootDir) {
+	if isPathInDir(filePath, rootDir) {
 		permissionPath = rootDir
 	}
 	p := e.permissions.Request(
@@ -309,7 +306,7 @@ func (e *editTool) deleteContent(ctx context.Context, filePath, oldString string
 
 	rootDir := config.WorkingDirectory()
 	permissionPath := filepath.Dir(filePath)
-	if strings.HasPrefix(filePath, rootDir) {
+	if isPathInDir(filePath, rootDir) {
 		permissionPath = rootDir
 	}
 	p := e.permissions.Request(
@@ -429,7 +426,7 @@ func (e *editTool) replaceContent(ctx context.Context, filePath, oldString, newS
 	)
 	rootDir := config.WorkingDirectory()
 	permissionPath := filepath.Dir(filePath)
-	if strings.HasPrefix(filePath, rootDir) {
+	if isPathInDir(filePath, rootDir) {
 		permissionPath = rootDir
 	}
 	p := e.permissions.Request(

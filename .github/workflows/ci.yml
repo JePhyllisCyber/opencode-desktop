@@ -1,0 +1,42 @@
+name: ci
+
+# Continuous integration gate: runs on every push and pull request so that
+# compile errors and test regressions are caught BEFORE they land on main.
+# (build.yml / release.yml handle goreleaser packaging; desktop.yml handles
+# the Wails + Inno Setup installer — neither of those runs `go test`, which is
+# the gap this workflow closes.)
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: go vet + build + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ">=1.24.0"
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go build (all packages)
+        run: go build ./...
+
+      - name: go test
+        run: go test ./...

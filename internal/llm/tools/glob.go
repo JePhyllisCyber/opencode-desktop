@@ -13,6 +13,7 @@ import (
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
 	"github.com/JePhyllisCyber/AutoAgent/internal/fileutil"
 	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
 )
 
 const (
@@ -63,10 +64,12 @@ type GlobResponseMetadata struct {
 	Truncated     bool `json:"truncated"`
 }
 
-type globTool struct{}
+type globTool struct {
+	permissions permission.Service
+}
 
-func NewGlobTool() BaseTool {
-	return &globTool{}
+func NewGlobTool(permissions permission.Service) BaseTool {
+	return &globTool{permissions: permissions}
 }
 
 func (g *globTool) Info() ToolInfo {
@@ -100,6 +103,32 @@ func (g *globTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 	searchPath := params.Path
 	if searchPath == "" {
 		searchPath = config.WorkingDirectory()
+	}
+
+	// Gate: globbing outside the project enumerates paths (e.g. ~/.ssh). While
+	// it returns no contents, it can reveal sensitive file/layout info; mirror
+	// the view/grep out-of-project approval gate and fail closed.
+	absSearch := searchPath
+	if !filepath.IsAbs(absSearch) {
+		absSearch = filepath.Join(config.WorkingDirectory(), searchPath)
+	}
+	if g.permissions != nil && !isPathInDir(absSearch, config.WorkingDirectory()) {
+		sessionID, messageID := GetContextValues(ctx)
+		if sessionID == "" || messageID == "" {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
+		p := g.permissions.Request(
+			permission.CreatePermissionRequest{
+				SessionID:   sessionID,
+				Path:        absSearch,
+				ToolName:    GlobToolName,
+				Action:      "search",
+				Description: fmt.Sprintf("Glob outside the project: %s", absSearch),
+			},
+		)
+		if !p {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
 	}
 
 	files, truncated, err := globFiles(params.Pattern, searchPath, 100)

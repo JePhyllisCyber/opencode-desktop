@@ -184,6 +184,7 @@ interface AgentStore {
   resetAgentPhase: (sessionId: string) => void;
   enqueueMessage: (sessionId: string, content: string) => void;
   dequeueMessage: (sessionId: string) => string | undefined;
+  migrateQueue: (fromKey: string, toKey: string) => void;
 }
 
 export const useAgentStore = create<AgentStore>((set, get) => ({
@@ -301,6 +302,20 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     const [next, ...rest] = q;
     set((s) => ({ messageQueue: { ...s.messageQueue, [sessionId]: rest } }));
     return next;
+  },
+
+  migrateQueue: (fromKey, toKey) => {
+    if (!fromKey || fromKey === toKey) return;
+    set((s) => {
+      const src = s.messageQueue[fromKey];
+      if (!src || src.length === 0) return s;
+      // Preserve order: pending messages were queued before any that may have
+      // been added directly under the real session id.
+      const dest = s.messageQueue[toKey] || [];
+      const next = { ...s.messageQueue, [toKey]: [...src, ...dest] };
+      delete next[fromKey];
+      return { messageQueue: next };
+    });
   },
 }));
 

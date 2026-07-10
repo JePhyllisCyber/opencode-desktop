@@ -2,10 +2,16 @@ package pubsub
 
 import (
 	"context"
+	"log"
 	"sync"
+	"sync/atomic"
 )
 
 const bufferSize = 64
+
+// dropWarnOnce ensures the slow-subscriber warning is emitted only once per
+// process (drops can be frequent under streaming load; we don't want to spam).
+var dropWarnOnce sync.Once
 
 type Broker[T any] struct {
 	subs      map[chan Event[T]]struct{}
@@ -13,6 +19,7 @@ type Broker[T any] struct {
 	done      chan struct{}
 	subCount  int
 	maxEvents int
+	dropped   uint64 // atomic: events silently dropped because a subscriber's buffer was full
 }
 
 func NewBroker[T any]() *Broker[T] {
@@ -111,6 +118,21 @@ func (b *Broker[T]) Publish(t EventType, payload T) {
 		select {
 		case sub <- event:
 		default:
+			// Subscriber's buffer is full (slow consumer, e.g. a stalled
+			// frontend). The event is dropped to keep the publisher
+			// non-blocking. Count it and warn once so this silent failure
+			// mode is at least observable.
+			atomic.AddUint64(&b.dropped, 1)
+			dropWarnOnce.Do(func() {
+				log.Printf("pubsub: dropped an event for a slow subscriber (further drops counted silently; see Broker.DroppedEvents())")
+			})
 		}
 	}
+}
+
+// DroppedEvents returns the number of events silently dropped because a
+// subscriber's buffer was full. Useful for diagnostics: a rising counter
+// indicates a consumer (e.g. the Wails event bridge) can't keep up.
+func (b *Broker[T]) DroppedEvents() uint64 {
+	return atomic.LoadUint64(&b.dropped)
 }

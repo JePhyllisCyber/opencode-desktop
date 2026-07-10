@@ -14,7 +14,7 @@ import (
 )
 
 func TestLsTool_Info(t *testing.T) {
-	tool := NewLsTool()
+	tool := NewLsTool(nil)
 	info := tool.Info()
 
 	assert.Equal(t, LSToolName, info.Name)
@@ -72,7 +72,7 @@ func TestLsTool_Run(t *testing.T) {
 	_, _ = config.Load(tempDir, false)
 
 	t.Run("lists directory successfully", func(t *testing.T) {
-		tool := NewLsTool()
+		tool := NewLsTool(nil)
 		params := LSParams{
 			Path: tempDir,
 		}
@@ -105,7 +105,7 @@ func TestLsTool_Run(t *testing.T) {
 	})
 
 	t.Run("handles non-existent path", func(t *testing.T) {
-		tool := NewLsTool()
+		tool := NewLsTool(nil)
 		params := LSParams{
 			Path: filepath.Join(tempDir, "non_existent_dir"),
 		}
@@ -124,7 +124,7 @@ func TestLsTool_Run(t *testing.T) {
 	})
 
 	t.Run("handles empty path parameter", func(t *testing.T) {
-		tool := NewLsTool()
+		tool := NewLsTool(nil)
 		params := LSParams{
 			Path: "",
 		}
@@ -145,7 +145,7 @@ func TestLsTool_Run(t *testing.T) {
 	})
 
 	t.Run("handles invalid parameters", func(t *testing.T) {
-		tool := NewLsTool()
+		tool := NewLsTool(nil)
 		call := ToolCall{
 			Name:  LSToolName,
 			Input: "invalid json",
@@ -157,7 +157,7 @@ func TestLsTool_Run(t *testing.T) {
 	})
 
 	t.Run("respects ignore patterns", func(t *testing.T) {
-		tool := NewLsTool()
+		tool := NewLsTool(nil)
 		params := LSParams{
 			Path:   tempDir,
 			Ignore: []string{"file1.txt", "dir1"},
@@ -182,7 +182,7 @@ func TestLsTool_Run(t *testing.T) {
 	t.Run("handles relative path", func(t *testing.T) {
 		// Use absolute path instead of relative — relative paths depend on
 		// process working directory which may conflict with config's WorkingDir
-		tool := NewLsTool()
+		tool := NewLsTool(nil)
 		params := LSParams{
 			Path: tempDir,
 		}

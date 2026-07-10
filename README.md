@@ -45,10 +45,10 @@ AutoAgent is a Go-based CLI application that brings AI assistance to your termin
 
 ```bash
 # Install the latest version
-curl -fsSL https://raw.githubusercontent.com/autoagent-ai/autoagent/refs/heads/main/install | bash
+curl -fsSL https://raw.githubusercontent.com/JePhyllisCyber/AutoAgent/refs/heads/main/install | bash
 
 # Install a specific version
-curl -fsSL https://raw.githubusercontent.com/autoagent-ai/autoagent/refs/heads/main/install | VERSION=0.1.0 bash
+curl -fsSL https://raw.githubusercontent.com/JePhyllisCyber/AutoAgent/refs/heads/main/install | VERSION=0.1.0 bash
 ```
 
 ### Using Homebrew (macOS and Linux)
@@ -70,7 +70,7 @@ paru -S autoagent-ai-bin
 ### Using Go
 
 ```bash
-go install github.com/autoagent-ai/autoagent@latest
+go install github.com/JePhyllisCyber/AutoAgent@latest
 ```
 
 ## Configuration
@@ -664,7 +664,7 @@ You can also configure a self-hosted model in the configuration file under the `
 
 ```bash
 # Clone the repository
-git clone https://github.com/autoagent-ai/autoagent.git
+git clone https://github.com/JePhyllisCyber/AutoAgent.git
 cd autoagent
 
 # Build

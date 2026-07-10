@@ -14,7 +14,7 @@ import (
 )
 
 func TestViewTool_Info(t *testing.T) {
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	info := tool.Info()
 
 	assert.Equal(t, ViewToolName, info.Name)
@@ -30,7 +30,7 @@ func TestViewTool_Run_ReadFile(t *testing.T) {
 	content := "line1\nline2\nline3\n"
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "test.txt"), []byte(content), 0644))
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "test.txt")}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestViewTool_Run_WithOffset(t *testing.T) {
 	content := "line1\nline2\nline3\nline4\nline5\n"
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "test.txt"), []byte(content), 0644))
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "test.txt"), Offset: 2}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestViewTool_Run_WithLimit(t *testing.T) {
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "big.txt"), []byte(strings.Join(lines, "\n")), 0644))
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "big.txt"), Limit: 5}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -86,7 +86,7 @@ func TestViewTool_Run_FileNotFound(t *testing.T) {
 	tempDir := t.TempDir()
 	_, _ = config.Load(tempDir, false)
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "nonexistent.txt")}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestViewTool_Run_DirectoryPath(t *testing.T) {
 	tempDir := t.TempDir()
 	_, _ = config.Load(tempDir, false)
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -111,7 +111,7 @@ func TestViewTool_Run_DirectoryPath(t *testing.T) {
 }
 
 func TestViewTool_Run_EmptyPath(t *testing.T) {
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: ""}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -129,7 +129,7 @@ func TestViewTool_Run_TooLarge(t *testing.T) {
 	bigContent := strings.Repeat("x", MaxReadSize+100)
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "big.txt"), []byte(bigContent), 0644))
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "big.txt")}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -146,7 +146,7 @@ func TestViewTool_Run_ImageFile(t *testing.T) {
 	// Create a minimal PNG-like file
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "photo.png"), []byte("fake png data"), 0644))
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "photo.png")}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestViewTool_Run_ImageFile(t *testing.T) {
 }
 
 func TestViewTool_Run_InvalidJSON(t *testing.T) {
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	resp, err := tool.Run(context.Background(), ToolCall{Name: ViewToolName, Input: "bad json"})
 	require.NoError(t, err)
 	assert.Contains(t, resp.Content, "error parsing parameters")
@@ -169,7 +169,7 @@ func TestViewTool_Run_SuggestionOnTypo(t *testing.T) {
 
 	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "main.go"), []byte("package main\n"), 0644))
 
-	tool := NewViewTool(nil)
+	tool := NewViewTool(nil, nil)
 	params := ViewParams{FilePath: filepath.Join(tempDir, "main.gox")}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)

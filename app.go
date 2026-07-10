@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,6 +25,7 @@ import (
 	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
 	"github.com/JePhyllisCyber/AutoAgent/internal/session"
 	"github.com/JePhyllisCyber/AutoAgent/internal/skill"
+	"github.com/JePhyllisCyber/AutoAgent/internal/ssrf"
 	"github.com/JePhyllisCyber/AutoAgent/internal/version"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -37,6 +39,7 @@ type WailsApp struct {
 	ctx           context.Context
 	conn          *sql.DB
 	pendingPerms  sync.Map // id → permission.PermissionRequest (for ID-based lookup from frontend)
+	bridgeCancel  context.CancelFunc
 }
 
 // ---------- Lifecycle ----------
@@ -91,7 +94,7 @@ func (a *WailsApp) InitApp() string {
 			}
 
 			// Bridge events even in partial mode
-			go a.bridgePubSubEvents(ctx)
+			a.restartBridge(ctx)
 		}
 
 		data, _ := json.Marshal(result)
@@ -115,6 +118,20 @@ func (a *WailsApp) InitApp() string {
 
 	data, _ := json.Marshal(result)
 	return string(data)
+}
+
+// restartBridge tears down any previously-started event-bridge goroutines and
+// starts a fresh batch bound to a cancellable context. Without this, every
+// InitApp call (partial→full on first launch, plus each settings save via
+// handleConfigChanged) leaked ~5 goroutines blocked on the old app's brokers
+// for the whole process lifetime.
+func (a *WailsApp) restartBridge(ctx context.Context) {
+	if a.bridgeCancel != nil {
+		a.bridgeCancel()
+	}
+	bridgeCtx, cancel := context.WithCancel(ctx)
+	a.bridgeCancel = cancel
+	go a.bridgePubSubEvents(bridgeCtx)
 }
 
 // bridgePubSubEvents subscribes to all 5 pubsub brokers and forwards
@@ -166,7 +183,7 @@ func (a *WailsApp) bridgePubSubEvents(ctx context.Context) {
 		defer logging.RecoverPanic("bridge-history", nil)
 		ch := a.app.History.Subscribe(ctx)
 		for event := range ch {
-			wailsRuntime.EventsEmit(a.ctx, "history:"+string(event.Type), event.Payload)
+			wailsRuntime.EventsEmit(a.ctx, "history:"+string(event.Type), fileToMap(event.Payload))
 		}
 	}()
 }
@@ -322,23 +339,34 @@ func (a *WailsApp) CancelAgent(sessionID string) {
 func (a *WailsApp) ListModels() ([]interface{}, error) {
 	cfg := config.Get()
 	var result []interface{}
+	proxyEnabled := cfg.Proxy != nil && cfg.Proxy.Enabled
 	for id, m := range models.SupportedModels {
 		p, ok := cfg.Providers[m.Provider]
 		if ok && p.Disabled {
 			continue
 		}
-		// Only show models whose provider has an API key configured
-		if !ok || p.APIKey == "" {
+		if proxyEnabled {
+			// In proxy mode the gateway carries auth, so a direct provider key
+			// is not required. Surface the explicitly mapped models, or — when
+			// no modelMap is set — all supported models (the proxy resolves
+			// names itself, stripping the provider prefix).
+			if len(cfg.Proxy.ModelMap) > 0 {
+				if _, mapped := cfg.Proxy.ModelMap[string(id)]; !mapped {
+					continue
+				}
+			}
+		} else if !ok || p.APIKey == "" {
+			// Only show models whose provider has an API key configured
 			continue
 		}
 		result = append(result, map[string]interface{}{
-			"id":                  string(id),
-			"name":                m.Name,
-			"provider":            string(m.Provider),
-			"contextWindow":       m.ContextWindow,
-			"defaultMaxTokens":    m.DefaultMaxTokens,
-			"canReason":           m.CanReason,
-			"supportsAttachments": m.SupportsAttachments,
+			"id":                   string(id),
+			"name":                 m.Name,
+			"provider":             string(m.Provider),
+			"context_window":       m.ContextWindow,
+			"default_max_tokens":   m.DefaultMaxTokens,
+			"can_reason":           m.CanReason,
+			"supports_attachments": m.SupportsAttachments,
 		})
 	}
 	return result, nil
@@ -401,6 +429,20 @@ func (a *WailsApp) GetConfig() (map[string]interface{}, error) {
 			"path": cfg.Shell.Path,
 			"args": cfg.Shell.Args,
 		},
+	}
+
+	// Surface saved proxy settings (minus the API key, which is never echoed
+	// back to the frontend) so the ProxyConfigTab can render its current state.
+	// Without this the tab always initializes to disabled/blank, so the user
+	// cannot see or toggle an already-saved proxy.
+	if cfg.Proxy != nil {
+		// "type" is intentionally omitted: nothing downstream (proxy.go) reads
+		// ProxyConfig.Type, so exposing it only created a broken round-trip.
+		view["proxy"] = map[string]interface{}{
+			"enabled":  cfg.Proxy.Enabled,
+			"baseURL":  cfg.Proxy.BaseURL,
+			"modelMap": cfg.Proxy.ModelMap,
+		}
 	}
 
 	if ep := os.Getenv("LOCAL_ENDPOINT"); ep != "" {
@@ -474,26 +516,59 @@ func (a *WailsApp) SaveProxyConfig(enabled bool, proxyType string, baseURL strin
 		}
 	}
 
-	// Store proxy config in the config file
-	return updateConfig(func(c map[string]interface{}) {
+	// Store proxy config in the config file. Preserve any on-disk apiKey when
+	// none is supplied: the frontend never echoes the key back (M3 redaction)
+	// and always initializes the field to "", so a naive overwrite would wipe a
+	// stored credential on every "open settings → save" and break routing 401.
+	if err := updateConfig(func(c map[string]interface{}) {
 		proxy := map[string]interface{}{
 			"enabled": enabled,
-			"type":    proxyType,
 			"baseURL": baseURL,
-			"apiKey":  apiKey,
+		}
+		if apiKey != "" {
+			proxy["apiKey"] = apiKey
+		} else if existing, ok := c["proxy"].(map[string]interface{}); ok {
+			if k, ok := existing["apiKey"].(string); ok && k != "" {
+				proxy["apiKey"] = k
+			}
 		}
 		if modelMap != nil {
 			proxy["modelMap"] = modelMap
 		}
 		c["proxy"] = proxy
-	})
+	}); err != nil {
+		return err
+	}
+	// Hot-apply: reload the proxy into the live config and rebuild the coder
+	// provider so routing takes effect immediately (no restart). Best-effort —
+	// failures (e.g. agent busy) leave the change to apply on next reload/restart.
+	if err := config.ReloadProxy(); err != nil {
+		logging.Warn("proxy saved but live config reload failed", "error", err)
+	} else if a.app.CoderAgent != nil {
+		if err := a.app.CoderAgent.ReloadProvider(); err != nil {
+			logging.Warn("proxy saved; provider not hot-swapped", "error", err)
+		}
+	}
+	return nil
 }
 
 func (a *WailsApp) TestProxyConnection(baseURL string, apiKey string) (map[string]interface{}, error) {
 	start := time.Now()
 
-	url := baseURL + "/v1/models"
-	req, err := http.NewRequest("GET", url, nil)
+	// Validate the user-supplied URL: require absolute http(s) and reject hosts
+	// that resolve to loopback / link-local (169.254.0.0/16 covers cloud
+	// metadata endpoints) / unspecified addresses. This method sends the proxy
+	// API key as a Bearer header, so SSRF here would leak the credential.
+	parsed, perr := url.Parse(baseURL)
+	if perr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return map[string]interface{}{"success": false, "error": "invalid proxy URL (must be an absolute http(s) URL)"}, nil
+	}
+	if blocked, reason := isBlockedProxyHost(parsed.Hostname()); blocked {
+		return map[string]interface{}{"success": false, "error": reason}, nil
+	}
+
+	reqURL := baseURL + "/v1/models"
+	req, err := http.NewRequest("GET", reqURL, nil)
 	if err != nil {
 		return map[string]interface{}{"success": false, "error": err.Error()}, nil
 	}
@@ -501,7 +576,14 @@ func (a *WailsApp) TestProxyConnection(baseURL string, apiKey string) (map[strin
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	// Do NOT follow redirects: a crafted gateway could 302 the request (and the
+	// Bearer credential) to an attacker-controlled or internal endpoint.
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return map[string]interface{}{"success": false, "error": err.Error()}, nil
@@ -534,6 +616,13 @@ func (a *WailsApp) TestProxyConnection(baseURL string, apiKey string) (map[strin
 		"latencyMs":  time.Since(start).Milliseconds(),
 		"modelCount": len(list.Data),
 	}, nil
+}
+
+// isBlockedProxyHost reports whether a host must be refused for proxy testing.
+// Thin wrapper over ssrf.IsBlockedHost with blockPrivate=false so legitimate
+// on-prem internal (RFC1918) proxies still work.
+func isBlockedProxyHost(host string) (bool, string) {
+	return ssrf.IsBlockedHost(host, false)
 }
 
 // ---------- Permissions ----------
@@ -621,7 +710,8 @@ func saveConfig() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(configFile, data, 0644)
+	// Owner-only: this file holds provider/proxy API keys.
+	return os.WriteFile(configFile, data, 0600)
 }
 
 // updateConfig reads, modifies, and writes the config file.
@@ -646,7 +736,8 @@ func updateConfig(update func(map[string]interface{})) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(configFile, updatedData, 0644)
+	// Owner-only: this file holds provider/proxy API keys.
+	return os.WriteFile(configFile, updatedData, 0600)
 }
 
 // ---------- Skills ----------
@@ -681,6 +772,20 @@ func (a *WailsApp) ImportSkill(name, content string) error {
 // ---------- Serialization Helpers ----------
 // Go structs use PascalCase without JSON tags, but the TypeScript frontend
 // expects snake_case. These helpers convert for Wails IPC compatibility.
+
+func fileToMap(f history.File) map[string]interface{} {
+	// Note: history.File carries no additions/removals (no DB column), and the
+	// frontend FileChange type does not declare a content field, so neither is
+	// emitted — keeping the IPC contract consistent.
+	return map[string]interface{}{
+		"id":         f.ID,
+		"session_id": f.SessionID,
+		"path":       f.Path,
+		"version":    f.Version,
+		"created_at": f.CreatedAt,
+		"updated_at": f.UpdatedAt,
+	}
+}
 
 func sessionToMap(s session.Session) map[string]interface{} {
 	return map[string]interface{}{
