@@ -32,11 +32,17 @@ jobs:
           cache: true
           cache-dependency-path: go.sum
 
+      # Scoped to ./internal/... and ./cmd/... rather than ./...:
+      # The root package (main.go) is the Wails desktop app — it //go:embeds
+      # frontend/dist (gitignored, absent on a fresh checkout) AND links the
+      # platform webview via cgo (webkit2gtk on Linux), so it cannot build on a
+      # plain ubuntu runner. The Wails app is built with its frontend by the
+      # platform-specific desktop.yml. This workflow gates the Go library code.
       - name: go vet
-        run: go vet ./...
+        run: go vet ./internal/... ./cmd/...
 
-      - name: go build (all packages)
-        run: go build ./...
+      - name: go build (library packages)
+        run: go build ./internal/... ./cmd/...
 
       - name: go test
-        run: go test ./...
+        run: go test ./internal/... ./cmd/...
