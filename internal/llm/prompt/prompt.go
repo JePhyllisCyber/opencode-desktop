@@ -62,71 +62,41 @@ func getContextFromPaths() string {
 }
 
 func processContextPaths(workDir string, paths []string) string {
-	var (
-		wg       sync.WaitGroup
-		resultCh = make(chan string)
-	)
-
-	// Track processed files to avoid duplicates
+	// Process sequentially in config order so the injected context is
+	// DETERMINISTIC. The previous implementation raced one goroutine per path
+	// into an unbuffered channel, so the order of context files in the prompt
+	// depended on scheduler timing (flaky across OSes). Directory entries are
+	// still visited in lexical order by WalkDir. Context loading runs once
+	// (sync.Once) over a handful of files, so the loss of concurrency is
+	// negligible.
 	processedFiles := make(map[string]bool)
-	var processedMutex sync.Mutex
+	var results []string
 
-	for _, path := range paths {
-		wg.Add(1)
-		go func(p string) {
-			defer wg.Done()
-
-			if strings.HasSuffix(p, "/") {
-				filepath.WalkDir(filepath.Join(workDir, p), func(path string, d os.DirEntry, err error) error {
-					if err != nil {
-						return err
-					}
-					if !d.IsDir() {
-						// Check if we've already processed this file (case-insensitive)
-						processedMutex.Lock()
-						lowerPath := strings.ToLower(path)
-						if !processedFiles[lowerPath] {
-							processedFiles[lowerPath] = true
-							processedMutex.Unlock()
-
-							if result := processFile(path); result != "" {
-								resultCh <- result
-							}
-						} else {
-							processedMutex.Unlock()
-						}
-					}
-					return nil
-				})
-			} else {
-				fullPath := filepath.Join(workDir, p)
-
-				// Check if we've already processed this file (case-insensitive)
-				processedMutex.Lock()
-				lowerPath := strings.ToLower(fullPath)
-				if !processedFiles[lowerPath] {
-					processedFiles[lowerPath] = true
-					processedMutex.Unlock()
-
-					result := processFile(fullPath)
-					if result != "" {
-						resultCh <- result
-					}
-				} else {
-					processedMutex.Unlock()
-				}
-			}
-		}(path)
+	process := func(fullPath string) {
+		lowerPath := strings.ToLower(fullPath)
+		if processedFiles[lowerPath] {
+			return
+		}
+		processedFiles[lowerPath] = true
+		if result := processFile(fullPath); result != "" {
+			results = append(results, result)
+		}
 	}
 
-	go func() {
-		wg.Wait()
-		close(resultCh)
-	}()
-
-	results := make([]string, 0)
-	for result := range resultCh {
-		results = append(results, result)
+	for _, p := range paths {
+		if strings.HasSuffix(p, "/") {
+			_ = filepath.WalkDir(filepath.Join(workDir, p), func(path string, d os.DirEntry, err error) error {
+				if err != nil {
+					return nil // skip unreadable entries (best-effort)
+				}
+				if !d.IsDir() {
+					process(path)
+				}
+				return nil
+			})
+		} else {
+			process(filepath.Join(workDir, p))
+		}
 	}
 
 	return strings.Join(results, "\n")
