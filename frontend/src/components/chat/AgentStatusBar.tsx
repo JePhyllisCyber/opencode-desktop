@@ -38,7 +38,7 @@ export function AgentStatusBar({ sessionId }: AgentStatusBarProps) {
   }, [isBusy, startedAt]);
 
   // Always show status bar once we have any activity (tokens > 0 or not idle)
-  const hasActivity = (session?.prompt_tokens > 0 || session?.completion_tokens > 0) || phaseType !== 'idle';
+  const hasActivity = ((session?.prompt_tokens ?? 0) > 0 || (session?.completion_tokens ?? 0) > 0) || phaseType !== 'idle';
   if (!hasActivity) return null;
 
   const fmtElapsed = (s: number) => s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;

@@ -53,7 +53,16 @@ type Service interface {
 	IsSessionBusy(sessionID string) bool
 	IsBusy() bool
 	Update(agentName config.AgentName, modelID models.ModelID) (models.Model, error)
+	ReloadProvider() error
 	Summarize(ctx context.Context, sessionID string) error
+}
+
+// activeRequest wraps a run's cancel func in a comparable pointer so a
+// goroutine's deferred cleanup can tell whether the entry it stored is still
+// its own (see Run). Storing the bare CancelFunc and deleting by sessionID on
+// unwind lets an older, cancelled run delete a newer overlapping run's entry.
+type activeRequest struct {
+	cancel context.CancelFunc
 }
 
 type agent struct {
@@ -61,6 +70,7 @@ type agent struct {
 	sessions session.Service
 	messages message.Service
 
+	name     config.AgentName
 	tools    []tools.BaseTool
 	provider provider.Provider
 
@@ -98,6 +108,7 @@ func NewAgent(
 
 	agent := &agent{
 		Broker:            pubsub.NewBroker[AgentEvent](),
+		name:              agentName,
 		provider:          agentProvider,
 		messages:          messages,
 		sessions:          sessions,
@@ -116,18 +127,18 @@ func (a *agent) Model() models.Model {
 
 func (a *agent) Cancel(sessionID string) {
 	// Cancel regular requests
-	if cancelFunc, exists := a.activeRequests.LoadAndDelete(sessionID); exists {
-		if cancel, ok := cancelFunc.(context.CancelFunc); ok {
+	if v, exists := a.activeRequests.LoadAndDelete(sessionID); exists {
+		if req, ok := v.(*activeRequest); ok {
 			logging.InfoPersist(fmt.Sprintf("Request cancellation initiated for session: %s", sessionID))
-			cancel()
+			req.cancel()
 		}
 	}
 
 	// Also check for summarize requests
-	if cancelFunc, exists := a.activeRequests.LoadAndDelete(sessionID + "-summarize"); exists {
-		if cancel, ok := cancelFunc.(context.CancelFunc); ok {
+	if v, exists := a.activeRequests.LoadAndDelete(sessionID + "-summarize"); exists {
+		if req, ok := v.(*activeRequest); ok {
 			logging.InfoPersist(fmt.Sprintf("Summarize cancellation initiated for session: %s", sessionID))
-			cancel()
+			req.cancel()
 		}
 	}
 }
@@ -135,8 +146,8 @@ func (a *agent) Cancel(sessionID string) {
 func (a *agent) IsBusy() bool {
 	busy := false
 	a.activeRequests.Range(func(key, value interface{}) bool {
-		if cancelFunc, ok := value.(context.CancelFunc); ok {
-			if cancelFunc != nil {
+		if req, ok := value.(*activeRequest); ok {
+			if req.cancel != nil {
 				busy = true
 				return false // Stop iterating
 			}
@@ -207,11 +218,18 @@ func (a *agent) Run(ctx context.Context, sessionID string, content string, attac
 
 	genCtx, cancel := context.WithCancel(ctx)
 
-	a.activeRequests.Store(sessionID, cancel)
+	// Store a comparable wrapper so this goroutine's deferred cleanup removes
+	// ONLY its own entry. A bare Delete(sessionID) on unwind would clobber a
+	// newer overlapping Run's cancel — leaving the new request uncancellable
+	// and IsSessionBusy stale (data corruption / concurrent runs).
+	req := &activeRequest{cancel: cancel}
+	a.activeRequests.Store(sessionID, req)
 	go func() {
 		logging.Debug("Request started", "sessionID", sessionID)
 		defer logging.RecoverPanic("agent.Run", func() {
-			events <- a.err(fmt.Errorf("panic while running the agent"))
+			evt := a.err(fmt.Errorf("panic while running the agent"))
+			evt.SessionID = sessionID
+			events <- evt
 		})
 		var attachmentParts []message.ContentPart
 		for _, attachment := range attachments {
@@ -222,8 +240,18 @@ func (a *agent) Run(ctx context.Context, sessionID string, content string, attac
 			logging.ErrorPersist(result.Error.Error())
 		}
 		logging.Debug("Request completed", "sessionID", sessionID)
-		a.activeRequests.Delete(sessionID)
+		// Only delete if the stored entry is still THIS run's; a newer Run may
+		// have replaced it.
+		if stored, ok := a.activeRequests.Load(sessionID); ok {
+			if cur, ok := stored.(*activeRequest); ok && cur == req {
+				a.activeRequests.Delete(sessionID)
+			}
+		}
 		cancel()
+		// Terminal events must carry SessionID so the frontend's setBusy fires
+		// (without it, App.tsx drops events whose session_id is empty and the
+		// agent is never seen as idle, stranding the message queue).
+		result.SessionID = sessionID
 		a.Publish(pubsub.CreatedEvent, result)
 		events <- result
 		close(events)
@@ -339,11 +367,17 @@ func (a *agent) streamAndHandleEvents(ctx context.Context, sessionID string, msg
 	// Process each event in the stream.
 	for event := range eventChan {
 		if processErr := a.processEvent(ctx, sessionID, &assistantMsg, event); processErr != nil {
-			a.finishMessage(ctx, &assistantMsg, message.FinishReasonCanceled)
+			reason := message.FinishReasonError
+			if errors.Is(processErr, context.Canceled) {
+				reason = message.FinishReasonCanceled
+			}
+			assistantMsg.AddFinishWithError(reason, processErr.Error())
+			a.messages.Update(context.Background(), assistantMsg)
 			return assistantMsg, nil, processErr
 		}
 		if ctx.Err() != nil {
-			a.finishMessage(context.Background(), &assistantMsg, message.FinishReasonCanceled)
+			assistantMsg.AddFinishWithError(message.FinishReasonCanceled, ctx.Err().Error())
+			a.messages.Update(context.Background(), assistantMsg)
 			return assistantMsg, nil, ctx.Err()
 		}
 	}
@@ -537,6 +571,22 @@ func (a *agent) Update(agentName config.AgentName, modelID models.ModelID) (mode
 	return a.provider.Model(), nil
 }
 
+// ReloadProvider rebuilds the provider from the current config — used after
+// runtime settings changes (e.g. proxy enabled/disabled) so the new routing
+// takes effect without an app restart. Unlike Update it does not rewrite the
+// config file. Refused while busy to avoid racing an in-flight request.
+func (a *agent) ReloadProvider() error {
+	if a.IsBusy() {
+		return fmt.Errorf("cannot reload provider while processing requests")
+	}
+	provider, err := createAgentProvider(a.name)
+	if err != nil {
+		return fmt.Errorf("failed to recreate provider: %w", err)
+	}
+	a.provider = provider
+	return nil
+}
+
 func (a *agent) Summarize(ctx context.Context, sessionID string) error {
 	if a.summarizeProvider == nil {
 		return fmt.Errorf("summarize provider not available")
@@ -551,10 +601,18 @@ func (a *agent) Summarize(ctx context.Context, sessionID string) error {
 	summarizeCtx, cancel := context.WithCancel(ctx)
 
 	// Store the cancel function in activeRequests to allow cancellation
-	a.activeRequests.Store(sessionID+"-summarize", cancel)
+	req := &activeRequest{cancel: cancel}
+	a.activeRequests.Store(sessionID+"-summarize", req)
 
 	go func() {
-		defer a.activeRequests.Delete(sessionID + "-summarize")
+		defer func() {
+			// Only delete our own entry (mirror Run's fix).
+			if stored, ok := a.activeRequests.Load(sessionID + "-summarize"); ok {
+				if cur, ok := stored.(*activeRequest); ok && cur == req {
+					a.activeRequests.Delete(sessionID + "-summarize")
+				}
+			}
+		}()
 		defer cancel()
 		event := AgentEvent{
 			Type:     AgentEventTypeSummarize,
@@ -720,11 +778,17 @@ func createAgentProvider(agentName config.AgentName) (provider.Provider, error) 
 	}
 
 	providerCfg, ok := cfg.Providers[model.Provider]
-	if !ok {
-		return nil, fmt.Errorf("provider %s not supported", model.Provider)
-	}
-	if providerCfg.Disabled {
-		return nil, fmt.Errorf("provider %s is not enabled", model.Provider)
+	// When a proxy gateway is enabled it carries auth + base URL itself, so the
+	// underlying model provider need not be configured directly. Skip the
+	// provider existence/enabled checks in that case (providerCfg stays zero-value,
+	// and NewProxyProvider injects the proxy API key downstream).
+	if cfg.Proxy == nil || !cfg.Proxy.Enabled {
+		if !ok {
+			return nil, fmt.Errorf("provider %s not supported", model.Provider)
+		}
+		if providerCfg.Disabled {
+			return nil, fmt.Errorf("provider %s is not enabled", model.Provider)
+		}
 	}
 	maxTokens := model.DefaultMaxTokens
 	if agentConfig.MaxTokens > 0 {
@@ -751,10 +815,21 @@ func createAgentProvider(agentName config.AgentName) (provider.Provider, error) 
 			),
 		)
 	}
-	agentProvider, err := provider.NewProvider(
-		model.Provider,
-		opts...,
+	// If a proxy gateway is enabled, route ALL inference traffic through it.
+	// This takes precedence over the normal per-provider factory so the proxy
+	// config saved from the Settings UI (cc switch / OpenAI-compatible gateway)
+	// actually governs requests. NewProxyProvider delegates back to
+	// NewProvider(ProviderOpenAI, ...) internally, so the proxy decision lives
+	// here at the call site — putting it inside NewProvider would recurse.
+	var (
+		agentProvider provider.Provider
+		err           error
 	)
+	if cfg.Proxy != nil && cfg.Proxy.Enabled {
+		agentProvider, err = provider.NewProxyProvider(opts...)
+	} else {
+		agentProvider, err = provider.NewProvider(model.Provider, opts...)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("could not create provider: %v", err)
 	}

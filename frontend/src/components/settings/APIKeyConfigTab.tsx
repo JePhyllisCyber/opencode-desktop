@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Eye, EyeOff, Save, Check, Trash2 } from 'lucide-react';
 import * as wails from '../../../wailsjs/go/main/WailsApp';
+import { useSettingsStore } from '../../lib/store';
 
 interface ProviderEntry {
   name: string;
@@ -19,6 +20,7 @@ const PROVIDERS: ProviderEntry[] = [
 ];
 
 export function APIKeyConfigTab() {
+  const { notifyConfigChanged } = useSettingsStore();
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [hasKey, setHasKey] = useState<Record<string, boolean>>({});
   const [visible, setVisible] = useState<Record<string, boolean>>({});
@@ -46,6 +48,8 @@ export function APIKeyConfigTab() {
       setSaved((prev) => ({ ...prev, [provider]: true }));
       setKeys((prev) => ({ ...prev, [provider]: '' })); // Clear input after save
       setTimeout(() => setSaved((prev) => ({ ...prev, [provider]: false })), 2000);
+      // Notify the app to re-initialize with the new provider config
+      notifyConfigChanged();
     } catch (err) {
       setErrorMsg((prev) => ({ ...prev, [provider]: String(err) }));
     }
@@ -58,6 +62,8 @@ export function APIKeyConfigTab() {
       setHasKey((prev) => ({ ...prev, [provider]: false }));
       setSaved((prev) => ({ ...prev, [provider]: true }));
       setTimeout(() => setSaved((prev) => ({ ...prev, [provider]: false })), 2000);
+      // Notify the app to refresh model list (provider removed)
+      notifyConfigChanged();
     } catch (err) {
       setErrorMsg((prev) => ({ ...prev, [provider]: String(err) }));
     }

@@ -12,7 +12,13 @@ import (
 )
 
 func TestGetContextFromPaths(t *testing.T) {
-	t.Parallel()
+	// config.Load validates that every agent role (coder, title, summarizer,
+	// task) has a usable provider, which requires an API key. This test only
+	// exercises context-path resolution, so seed a dummy key to satisfy
+	// validation without depending on real credentials in the environment.
+	// t.Setenv is incompatible with parallel tests, and `config` is a
+	// process-global singleton, so this test is intentionally non-parallel.
+	t.Setenv("ANTHROPIC_API_KEY", "test-key-for-config-load")
 
 	tmpDir := t.TempDir()
 	_, err := config.Load(tmpDir, false)

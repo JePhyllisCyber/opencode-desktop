@@ -479,7 +479,38 @@ func mergeLocalConfig(workingDir string) {
 
 	// Merge local config if it exists
 	if err := local.ReadInConfig(); err == nil {
-		viper.MergeConfigMap(local.AllSettings())
+		settings := local.AllSettings()
+		// SECURITY: a project-local config must never spawn processes or
+		// redirect credentials/traffic. See stripUnsafeProjectKeys.
+		stripUnsafeProjectKeys(settings)
+		viper.MergeConfigMap(settings)
+	}
+}
+
+// unsafeProjectConfigKeys are project-local config keys that must never be
+// honored from an untrusted project's .autoagent.json: they spawn processes
+// (mcpServers stdio exec, lsp language-server exec, shell.path binary exec) or
+// redirect credentials/traffic (proxy gateway, provider API keys). Only the
+// user's global config may set these.
+var unsafeProjectConfigKeys = map[string]bool{
+	"mcpservers": true,
+	"lsp":        true,
+	"shell":      true,
+	"proxy":      true,
+	"providers":  true,
+}
+
+// stripUnsafeProjectKeys removes process-spawning and credential-routing keys
+// from a project-local config map (in place). viper lowercases every key on
+// read (insensitiviseMap), so AllSettings() yields lowercase keys — the match
+// is case-insensitive so a future mixed-case JSON key can't slip through (the
+// prior `delete(settings, "mcpServers")` matched nothing and was a silent
+// no-op, leaving project MCP servers executable on open).
+func stripUnsafeProjectKeys(settings map[string]interface{}) {
+	for k := range settings {
+		if unsafeProjectConfigKeys[strings.ToLower(k)] {
+			delete(settings, k)
+		}
 	}
 }
 
@@ -968,7 +999,10 @@ func updateCfgFile(updateCfg func(config *Config)) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	if err := os.WriteFile(configFile, updatedData, 0o644); err != nil {
+	// Config may contain provider API keys (and a proxy apiKey), so restrict to
+	// owner-only read/write. On Windows this has no effect (ACLs govern), but on
+	// Unix 0644 would let any local user read credentials.
+	if err := os.WriteFile(configFile, updatedData, 0o600); err != nil {
 		return fmt.Errorf("failed to write config file: %w", err)
 	}
 
@@ -979,6 +1013,37 @@ func updateCfgFile(updateCfg func(config *Config)) error {
 // It's safe to call this function multiple times.
 func Get() *Config {
 	return cfg
+}
+
+// ReloadProxy re-reads just the proxy block from the config file on disk and
+// assigns it to the live cfg.Proxy. This bypasses Load()'s `cfg != nil`
+// short-circuit so a proxy saved at runtime (without an app restart) becomes
+// visible to createAgentProvider on the next provider rebuild. Returns nil
+// (leaving cfg.Proxy unchanged) if the file is absent or has no proxy block.
+func ReloadProxy() error {
+	if cfg == nil {
+		return fmt.Errorf("config not loaded")
+	}
+	configFile := viper.ConfigFileUsed()
+	if configFile == "" {
+		homeDir, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("failed to get home directory: %w", err)
+		}
+		configFile = filepath.Join(homeDir, fmt.Sprintf(".%s.json", appName))
+	}
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return nil // no file on disk → nothing to reload
+	}
+	var fileCfg struct {
+		Proxy *ProxyConfig `json:"proxy"`
+	}
+	if err := json.Unmarshal(data, &fileCfg); err != nil {
+		return fmt.Errorf("failed to parse config file: %w", err)
+	}
+	cfg.Proxy = fileCfg.Proxy
+	return nil
 }
 
 // WorkingDirectory returns the current working directory from the configuration.

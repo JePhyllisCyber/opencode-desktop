@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+#
+# Pre-commit guard for 天璇 AutoAgent.
+#
+# Prevents the two classes of secret/config leak that bit this repo:
+#   1. Committing the local agent config files (.autoagent.json / .opencode.json),
+#      which hold provider API keys and must stay gitignored.
+#   2. Introducing a credential in any staged line — a ZhipuAI key
+#      (32-hex-dot-secret), an sk- bearer token (20+ chars), or a long
+#      apiKey / api_key JSON string value.
+#
+# Install (one-time, local only):
+#   git config core.hooksPath scripts/hooks
+# or copy in place:
+#   cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+#
+# Bypass for a known-good commit (use sparingly):
+#   git commit --no-verify
+
+set -eu
+
+status=0
+
+# 1) Never track local config / secret-bearing files.
+blocked_files=(.autoagent.json .opencode.json)
+for f in "${blocked_files[@]}"; do
+  if git diff --cached --name-only -- "$f" 2>/dev/null | grep -q .; then
+    echo "pre-commit: ERROR — refusing to stage '$f'." >&2
+    echo "            It holds local secrets (provider keys) and must stay gitignored." >&2
+    echo "            If already tracked, 'git rm --cached $f' (then scrub history with filter-repo/BFG)." >&2
+    status=1
+  fi
+done
+
+# 2) Scan staged ADDED lines (exclude removals and the +++ file headers) for
+#    obvious secret patterns. Allowing removals so a "delete the key" commit
+#    is not blocked.
+secret_patterns='[0-9a-f]{32}\.[0-9A-Za-z_-]{12,}|sk-[A-Za-z0-9_-]{20,}|"apiKey"[[:space:]]*:[[:space:]]*"[^"]{16,}"|"api_key"[[:space:]]*:[[:space:]]*"[^"]{16,}"'
+added_lines="$(git diff --cached -U0 --no-color | grep -E '^\+' | grep -Ev '^\+\+\+' || true)"
+if printf '%s\n' "$added_lines" | grep -E "$secret_patterns" >/dev/null 2>&1; then
+  echo "pre-commit: ERROR — a staged line looks like a secret (API key / token)." >&2
+  echo "            Offending pattern(s):" >&2
+  printf '%s\n' "$added_lines" | grep -nE "$secret_patterns" | sed 's/^/              /' >&2
+  echo "            Remove the secret, load keys via env vars, then re-stage." >&2
+  echo "            (If this is a false positive and you are sure, commit with --no-verify.)" >&2
+  status=1
+fi
+
+exit $status

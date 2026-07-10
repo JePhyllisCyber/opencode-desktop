@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
@@ -163,7 +162,7 @@ func (w *writeTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 
 	rootDir := config.WorkingDirectory()
 	permissionPath := filepath.Dir(filePath)
-	if strings.HasPrefix(filePath, rootDir) {
+	if isPathInDir(filePath, rootDir) {
 		permissionPath = rootDir
 	}
 	p := w.permissions.Request(

@@ -218,12 +218,16 @@ func (o *openaiClient) send(ctx context.Context, messages []message.Message, too
 		}
 
 		content := ""
-		if openaiResponse.Choices[0].Message.Content != "" {
-			content = openaiResponse.Choices[0].Message.Content
-		}
-
 		toolCalls := o.toolCalls(*openaiResponse)
-		finishReason := o.finishReason(string(openaiResponse.Choices[0].FinishReason))
+		// Some responses (content_filter, empty 200, certain proxy gateways)
+		// return zero choices — indexing [0] would panic. Guard it.
+		finishReason := message.FinishReasonEndTurn
+		if len(openaiResponse.Choices) > 0 {
+			if openaiResponse.Choices[0].Message.Content != "" {
+				content = openaiResponse.Choices[0].Message.Content
+			}
+			finishReason = o.finishReason(string(openaiResponse.Choices[0].FinishReason))
+		}
 
 		if len(toolCalls) > 0 {
 			finishReason = message.FinishReasonToolUse
@@ -283,9 +287,13 @@ func (o *openaiClient) stream(ctx context.Context, messages []message.Message, t
 			err := openaiStream.Err()
 			if err == nil || errors.Is(err, io.EOF) {
 				// Stream completed successfully
-				finishReason := o.finishReason(string(acc.ChatCompletion.Choices[0].FinishReason))
-				if len(acc.ChatCompletion.Choices[0].Message.ToolCalls) > 0 {
-					toolCalls = append(toolCalls, o.toolCalls(acc.ChatCompletion)...)
+				// Guard zero-choice streams (content_filter / empty / proxy quirks).
+				finishReason := message.FinishReasonEndTurn
+				if len(acc.ChatCompletion.Choices) > 0 {
+					finishReason = o.finishReason(string(acc.ChatCompletion.Choices[0].FinishReason))
+					if len(acc.ChatCompletion.Choices[0].Message.ToolCalls) > 0 {
+						toolCalls = append(toolCalls, o.toolCalls(acc.ChatCompletion)...)
+					}
 				}
 				if len(toolCalls) > 0 {
 					finishReason = message.FinishReasonToolUse

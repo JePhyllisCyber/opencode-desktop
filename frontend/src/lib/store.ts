@@ -39,8 +39,29 @@ export const useSessionStore = create<SessionStore>((set, get) => ({
   },
 
   create: async (title?: string) => {
-    set({ activeSessionId: null, isCreatingNew: true });
-    return '';
+    try {
+      const session = await wails.CreateSession(title || 'New Session') as any;
+      const newSession: Session = {
+        id: session.id,
+        title: session.title || 'New Session',
+        message_count: session.message_count || 0,
+        prompt_tokens: session.prompt_tokens || 0,
+        completion_tokens: session.completion_tokens || 0,
+        cost: session.cost || 0,
+        created_at: session.created_at || 0,
+        updated_at: session.updated_at || 0,
+      };
+      set((s) => ({
+        sessions: [newSession, ...s.sessions],
+        activeSessionId: newSession.id,
+        isCreatingNew: true,
+      }));
+      return newSession.id;
+    } catch (err) {
+      console.error('Failed to create session:', err);
+      set({ isCreatingNew: false });
+      return '';
+    }
   },
 
   select: (id) => {
@@ -163,6 +184,7 @@ interface AgentStore {
   resetAgentPhase: (sessionId: string) => void;
   enqueueMessage: (sessionId: string, content: string) => void;
   dequeueMessage: (sessionId: string) => string | undefined;
+  migrateQueue: (fromKey: string, toKey: string) => void;
 }
 
 export const useAgentStore = create<AgentStore>((set, get) => ({
@@ -281,6 +303,20 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     set((s) => ({ messageQueue: { ...s.messageQueue, [sessionId]: rest } }));
     return next;
   },
+
+  migrateQueue: (fromKey, toKey) => {
+    if (!fromKey || fromKey === toKey) return;
+    set((s) => {
+      const src = s.messageQueue[fromKey];
+      if (!src || src.length === 0) return s;
+      // Preserve order: pending messages were queued before any that may have
+      // been added directly under the real session id.
+      const dest = s.messageQueue[toKey] || [];
+      const next = { ...s.messageQueue, [toKey]: [...src, ...dest] };
+      delete next[fromKey];
+      return { messageQueue: next };
+    });
+  },
 }));
 
 // ---- Permission Store ----
@@ -384,16 +420,29 @@ export const useFileStore = create<FileStore>((set) => ({
 
 // ---- Settings Store ----
 
+type ConfigChangeCallback = () => void;
+
 interface SettingsStore {
   showSettings: boolean;
+  onConfigChanged: ConfigChangeCallback | null;
   openSettings: () => void;
   closeSettings: () => void;
+  registerConfigChangeCallback: (cb: ConfigChangeCallback) => void;
+  notifyConfigChanged: () => void;
 }
 
-export const useSettingsStore = create<SettingsStore>((set) => ({
+export const useSettingsStore = create<SettingsStore>((set, get) => ({
   showSettings: false,
+  onConfigChanged: null,
   openSettings: () => set({ showSettings: true }),
   closeSettings: () => set({ showSettings: false }),
+  registerConfigChangeCallback: (cb: ConfigChangeCallback) => {
+    set({ onConfigChanged: cb });
+  },
+  notifyConfigChanged: () => {
+    const cb = get().onConfigChanged;
+    if (cb) cb();
+  },
 }));
 
 // ---- Skill Store ----

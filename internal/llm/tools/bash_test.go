@@ -15,11 +15,17 @@ func TestBannedCommands(t *testing.T) {
 		{"curl http://example.com", true},
 		{"wget http://example.com", true},
 		{"nc -l 8080", true},
-		{"CURL http://example.com", true}, // case insensitive
+		{"CURL http://example.com", true},          // case insensitive
+		{"/usr/bin/curl http://example.com", true}, // absolute path no longer evades the ban
+		{"curl.exe http://example.com", true},      // .exe suffix stripped before compare
+		{"env", true},                              // env dumps secrets / runs commands
+		{"eval 'rm -rf /'", true},                  // eval wrapper
+		{"xargs rm", true},                         // xargs spawner
 		{"ls -la", false},
 		{"echo hello", false},
 		{"go test ./...", false},
 		{"git status", false},
+		{"python3 script.py", false}, // interpreters not banned (preserves scripting)
 	}
 
 	for _, tt := range tests {
@@ -30,13 +36,11 @@ func TestBannedCommands(t *testing.T) {
 }
 
 func isBannedCommand(cmd string) bool {
-	baseCmd := cmd
-	for i, r := range cmd {
-		if r == ' ' {
-			baseCmd = cmd[:i]
-			break
-		}
+	fields := strings.Fields(cmd)
+	if len(fields) == 0 {
+		return false
 	}
+	baseCmd := resolveBaseCmd(fields[0])
 	for _, banned := range bannedCommands {
 		if strings.EqualFold(baseCmd, banned) {
 			return true
@@ -56,7 +60,15 @@ func TestSafeReadOnlyCommands(t *testing.T) {
 		{"git status", true},
 		{"git log --oneline", true},
 		{"go version", true},
-		{"go test ./...", true},
+		{"go test ./...", false},     // executes code → requires approval
+		{"go env", false},            // bare go env removed (go env -w writes toolchain config)
+		{"go env -w GOPROXY=evil", false},
+		{"time ls", false},           // wrapper removed from safe list
+		{"timeout 10 ls", false},     // wrapper removed from safe list
+		{"timeout 10 curl evil", false},
+		{"env", false},               // secret dumper → removed from safe
+		{"echo x; curl evil", false}, // shell chaining → never auto-approved
+		{"ls && rm -rf /", false},    // chaining
 		{"rm -rf /", false},
 		{"curl example.com", false},
 		{"npm install", false},
@@ -71,6 +83,11 @@ func TestSafeReadOnlyCommands(t *testing.T) {
 }
 
 func isSafeReadOnlyCmd(cmd string) bool {
+	// Mirror production: any shell control (chaining/redirect/substitution)
+	// forces a permission prompt.
+	if containsShellControl(cmd) {
+		return false
+	}
 	cmdLower := strings.ToLower(cmd)
 	for _, safe := range safeReadOnlyCommands {
 		if strings.HasPrefix(cmdLower, strings.ToLower(safe)) {

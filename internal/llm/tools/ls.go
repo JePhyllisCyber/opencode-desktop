@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
 )
 
 type LSParams struct {
@@ -28,7 +29,9 @@ type LSResponseMetadata struct {
 	Truncated     bool `json:"truncated"`
 }
 
-type lsTool struct{}
+type lsTool struct {
+	permissions permission.Service
+}
 
 const (
 	LSToolName    = "ls"
@@ -63,8 +66,8 @@ TIPS:
 - Combine with other tools for more effective exploration`
 )
 
-func NewLsTool() BaseTool {
-	return &lsTool{}
+func NewLsTool(permissions permission.Service) BaseTool {
+	return &lsTool{permissions: permissions}
 }
 
 func (l *lsTool) Info() ToolInfo {
@@ -101,6 +104,26 @@ func (l *lsTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error) {
 
 	if !filepath.IsAbs(searchPath) {
 		searchPath = filepath.Join(config.WorkingDirectory(), searchPath)
+	}
+
+	// Gate: listing outside the project reveals path/layout info; fail closed.
+	if l.permissions != nil && !isPathInDir(searchPath, config.WorkingDirectory()) {
+		sessionID, messageID := GetContextValues(ctx)
+		if sessionID == "" || messageID == "" {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
+		p := l.permissions.Request(
+			permission.CreatePermissionRequest{
+				SessionID:   sessionID,
+				Path:        searchPath,
+				ToolName:    LSToolName,
+				Action:      "list",
+				Description: fmt.Sprintf("List outside the project: %s", searchPath),
+			},
+		)
+		if !p {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
 	}
 
 	if _, err := os.Stat(searchPath); os.IsNotExist(err) {

@@ -41,10 +41,14 @@ Thumbs.db
 .env
 .env.local
 
+# AutoAgent runtime data directory (SQLite db, logs, sessions)
+.autoagent/
+# Local config may contain API keys — never commit
+.autoagent.json
+autoagent
+autoagent-cli
+# Pre-rename leftover dir (stale opencode.db + orphaned skills copy); safe to delete locally
 .opencode/
-
-opencode
-opencode.md
 
 # Build output
 build/
@@ -53,8 +57,6 @@ build/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
-desktop/node_modules/
-desktop/dist/
 
 # Temp
 /tmp/

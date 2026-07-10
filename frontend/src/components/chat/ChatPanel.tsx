@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
-import { useMessageStore, useSessionStore, useAgentStore } from '../../lib/store';
+import { useMessageStore, useSessionStore, useAgentStore, useSettingsStore } from '../../lib/store';
 import { ChatInput } from './ChatInput';
 import { MessageBubble } from './MessageBubble';
 import { AgentStatusBar } from './AgentStatusBar';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Settings } from 'lucide-react';
 import * as wails from '../../../wailsjs/go/main/WailsApp';
 
 interface ChatPanelProps {
@@ -13,7 +13,8 @@ interface ChatPanelProps {
 export function ChatPanel({ sessionId }: ChatPanelProps) {
   const { messages } = useMessageStore();
   const { select: selectSession } = useSessionStore();
-  const { currentModel, availableModels, busySessions, updateModel, enqueueMessage, dequeueMessage, messageQueue } = useAgentStore();
+  const { currentModel, availableModels, busySessions, updateModel, enqueueMessage, dequeueMessage, migrateQueue, messageQueue } = useAgentStore();
+  const { openSettings } = useSettingsStore();
   const isBusy = sessionId ? busySessions.has(sessionId) : false;
   const [error, setError] = useState<string | null>(null);
   const [showModelPicker, setShowModelPicker] = useState(false);
@@ -47,21 +48,29 @@ export function ChatPanel({ sessionId }: ChatPanelProps) {
     return () => document.removeEventListener('mousedown', handleClick);
   }, [showModelPicker]);
 
-  // Process queue when agent finishes
+  // Process queue when the agent is idle. Include queuedCount/sending in deps
+  // so a message enqueued while idle (before any busy transition) still drains,
+  // and guard on `sending` to avoid a double-send during an in-flight request.
   useEffect(() => {
-    if (!sessionId || isBusy) return;
+    if (!sessionId || isBusy || sending) return;
     const next = dequeueMessage(sessionId);
     if (next) {
       sendToAgent(sessionId, next);
     }
-  }, [isBusy, sessionId]);
+  }, [isBusy, sessionId, queuedCount, sending]);
 
   async function sendToAgent(sid: string, content: string) {
     setSending(true);
     setError(null);
     try {
       const realSessionId = await wails.SendMessage(sid, content) as string;
-      if (realSessionId && realSessionId !== sessionId) {
+      if (realSessionId && realSessionId !== sid) {
+        // When the first message of a brand-new session resolves, messages the
+        // user queued while the session was still being created live under the
+        // synthetic 'pending' key. Re-key them onto the real session id, or
+        // they would never be drained (the queue processor only looks up the
+        // real id) and be silently lost.
+        migrateQueue(sid || 'pending', realSessionId);
         selectSession(realSessionId);
       }
     } catch (err) {
@@ -89,6 +98,9 @@ export function ChatPanel({ sessionId }: ChatPanelProps) {
     try {
       const realSessionId = await wails.SendMessage(sessionId || '', content) as string;
       if (realSessionId && realSessionId !== sessionId) {
+        // Re-key any messages queued under the 'pending' key (used while no
+        // session existed yet) onto the newly-created real session id.
+        migrateQueue(sessionId || 'pending', realSessionId);
         selectSession(realSessionId);
       }
     } catch (err) {
@@ -113,7 +125,18 @@ export function ChatPanel({ sessionId }: ChatPanelProps) {
 
   // ---------- Model picker component ----------
   function ModelSelector() {
-    if (availableModels.length === 0) return null;
+    if (availableModels.length === 0) {
+      return (
+        <button
+          onClick={openSettings}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs border border-yellow-500/30
+                     bg-yellow-500/5 text-yellow-400 hover:bg-yellow-500/10 transition-colors"
+        >
+          <Settings className="w-3 h-3" />
+          配置 API Key
+        </button>
+      );
+    }
     return (
       <div className="relative" ref={pickerRef}>
         <button
@@ -150,9 +173,9 @@ export function ChatPanel({ sessionId }: ChatPanelProps) {
                     {currentModel?.id === m.id && (
                       <span className="ml-2 text-primary">✓</span>
                     )}
-                    {m.contextWindow > 0 && (
+                    {m.context_window != null && m.context_window > 0 && (
                       <span className="float-right text-[10px] text-muted-foreground">
-                        {(m.contextWindow / 1000).toFixed(0)}k
+                        {(m.context_window / 1000).toFixed(0)}k
                       </span>
                     )}
                   </button>

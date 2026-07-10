@@ -11,6 +11,7 @@ import { useSessionStore, useMessageStore, useAgentStore, usePermissionStore, us
 import { WelcomePage } from './components/welcome/WelcomePage'
 import { AppShell } from './components/layout/AppShell'
 import { Settings } from 'lucide-react'
+import tianxuanLogo from '@/assets/logo.png'
 
 export default function App() {
   const [loading, setLoading] = useState(true)
@@ -23,7 +24,7 @@ export default function App() {
   const { setBusy, loadModels, updateAgentState, setExplicitPhase, setActiveTools, resetAgentPhase } = useAgentStore()
   const { addPending } = usePermissionStore()
   const { upsertFile } = useFileStore()
-  const { openSettings } = useSettingsStore()
+  const { openSettings, registerConfigChangeCallback } = useSettingsStore()
 
   useEffect(() => {
     async function init() {
@@ -84,6 +85,9 @@ export default function App() {
       }
     }
     init()
+
+    // Register callback for config changes (e.g. API key saved in Settings)
+    registerConfigChangeCallback(handleConfigChanged)
   }, [])
 
   // Infer agent phase from streaming message updates
@@ -94,9 +98,16 @@ export default function App() {
     const hasText = parts.some((p: any) => p.type === 'text' && p.data?.text?.length > 0)
     const toolCalls = parts.filter((p: any) => p.type === 'tool_call')
     const hasFinish = parts.some((p: any) => p.type === 'finish')
+    const finishPart = parts.find((p: any) => p.type === 'finish')
+    const finishReason = finishPart?.data?.reason
 
     if (hasFinish) {
-      setExplicitPhase(msg.session_id, 'complete')
+      // Don't overwrite error phase from agent events
+      if (finishReason === 'error' || finishReason === 'canceled') {
+        setExplicitPhase(msg.session_id, 'error')
+      } else {
+        setExplicitPhase(msg.session_id, 'complete')
+      }
     } else if (toolCalls.some((tc: any) => !tc.data?.finished)) {
       const names = toolCalls.filter((tc: any) => !tc.data?.finished).map((tc: any) => tc.data?.name).filter(Boolean)
       setActiveTools(msg.session_id, names)
@@ -143,11 +154,32 @@ export default function App() {
     }
   }
 
+  // Handle config changes from Settings page (e.g. API key saved/updated)
+  async function handleConfigChanged() {
+    try {
+      const resultStr = await InitApp() as string
+      const result = JSON.parse(resultStr)
+      if (result.ready) {
+        setNotConfigured(false)
+        await loadAppData()
+        if (!initialized) {
+          setInitialized(true)
+        }
+      } else {
+        // Still no valid provider — just refresh sessions
+        await loadSessions()
+      }
+    } catch (err) {
+      console.error('Config change re-init failed:', err)
+    }
+  }
+
   if (loading) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-background">
         <div className="text-center space-y-4">
-          <div className="w-12 h-12 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
+          <img src={tianxuanLogo} alt="天璇AutoAgent" className="w-16 h-16 rounded-2xl mx-auto shadow-lg shadow-blue-500/20" />
+          <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-sm text-muted-foreground">正在初始化天璇AutoAgent...</p>
         </div>
       </div>

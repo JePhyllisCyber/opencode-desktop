@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
 	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
+	"github.com/JePhyllisCyber/AutoAgent/internal/ssrf"
 )
 
 type FetchParams struct {
@@ -28,7 +31,6 @@ type FetchPermissionsParams struct {
 }
 
 type fetchTool struct {
-	client      *http.Client
 	permissions permission.Service
 }
 
@@ -65,11 +67,43 @@ TIPS:
 - Set appropriate timeouts for potentially slow websites`
 )
 
+var defaultDialer = &net.Dialer{Timeout: 30 * time.Second}
+
+// newSafeHTTPClient builds a client that defends against SSRF:
+//   - DialContext re-validates the resolved dial address (defeats DNS
+//     rebinding, where validation sees a public IP but the dialer hits an
+//     internal one) and refuses loopback / link-local / unspecified targets.
+//   - CheckRedirect re-validates each redirect target and caps the chain at 5
+//     hops, so a 302 cannot silently pull internal content into the context.
+//
+// RFC1918 private ranges are allowed (blockPrivate=false) so legitimate
+// internal docs/wikis still work; cloud metadata (169.254.x) is link-local and
+// always blocked regardless.
+func newSafeHTTPClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				if blocked, reason := ssrf.IsBlockedAddr(addr, false); blocked {
+					return nil, fmt.Errorf("refused to dial blocked address: %s", reason)
+				}
+				return defaultDialer.DialContext(ctx, network, addr)
+			},
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("stopped after 5 redirects")
+			}
+			if blocked, _ := ssrf.IsBlockedHost(req.URL.Hostname(), false); blocked {
+				return fmt.Errorf("refused to follow redirect to blocked host: %s", req.URL.Hostname())
+			}
+			return nil
+		},
+	}
+}
+
 func NewFetchTool(permissions permission.Service) BaseTool {
 	return &fetchTool{
-		client: &http.Client{
-			Timeout: 30 * time.Second,
-		},
 		permissions: permissions,
 	}
 }
@@ -116,9 +150,23 @@ func (t *fetchTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 		return NewTextErrorResponse("URL must start with http:// or https://"), nil
 	}
 
+	// SSRF guard: refuse loopback / link-local (incl. cloud metadata at
+	// 169.254.169.254) / unspecified hosts before any request is sent, since
+	// the response body flows into the LLM context. RFC1918 is allowed so
+	// internal docs/wikis still work; the dialer re-checks at connect time to
+	// defeat DNS rebinding.
+	parsedURL, err := url.Parse(params.URL)
+	if err != nil || parsedURL.Host == "" {
+		return NewTextErrorResponse("invalid URL"), nil
+	}
+	if blocked, reason := ssrf.IsBlockedHost(parsedURL.Hostname(), false); blocked {
+		return NewTextErrorResponse(fmt.Sprintf("refused to fetch blocked host: %s", reason)), nil
+	}
+
 	sessionID, messageID := GetContextValues(ctx)
 	if sessionID == "" || messageID == "" {
-		return ToolResponse{}, fmt.Errorf("session ID and message ID are required for creating a new file")
+		// FAIL CLOSED: cannot prompt for approval, so do not fetch.
+		return ToolResponse{}, permission.ErrorPermissionDenied
 	}
 
 	p := t.permissions.Request(
@@ -136,15 +184,13 @@ func (t *fetchTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error
 		return ToolResponse{}, permission.ErrorPermissionDenied
 	}
 
-	client := t.client
+	client := newSafeHTTPClient(30 * time.Second)
 	if params.Timeout > 0 {
 		maxTimeout := 120 // 2 minutes
 		if params.Timeout > maxTimeout {
 			params.Timeout = maxTimeout
 		}
-		client = &http.Client{
-			Timeout: time.Duration(params.Timeout) * time.Second,
-		}
+		client = newSafeHTTPClient(time.Duration(params.Timeout) * time.Second)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", params.URL, nil)

@@ -14,7 +14,7 @@ import (
 )
 
 func TestGlobTool_Info(t *testing.T) {
-	tool := NewGlobTool()
+	tool := NewGlobTool(nil)
 	info := tool.Info()
 
 	assert.Equal(t, GlobToolName, info.Name)
@@ -41,8 +41,8 @@ func TestGlobTool_Run_BasicGlob(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte("content"), 0644))
 	}
 
-	tool := NewGlobTool()
-	params := GlobParams{Pattern: "**/*.go"}
+	tool := NewGlobTool(nil)
+	params := GlobParams{Pattern: "**/*.go", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
 
@@ -60,7 +60,7 @@ func TestGlobTool_Run_EmptyPattern(t *testing.T) {
 	tempDir := t.TempDir()
 	_, _ = config.Load(tempDir, false)
 
-	tool := NewGlobTool()
+	tool := NewGlobTool(nil)
 	params := GlobParams{Pattern: ""}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestGlobTool_Run_NoMatches(t *testing.T) {
 	tempDir := t.TempDir()
 	_, _ = config.Load(tempDir, false)
 
-	tool := NewGlobTool()
+	tool := NewGlobTool(nil)
 	params := GlobParams{Pattern: "*.xyz", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -97,7 +97,7 @@ func TestGlobTool_Run_SkipsHiddenFiles(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(tempDir, f), []byte("x"), 0644))
 	}
 
-	tool := NewGlobTool()
+	tool := NewGlobTool(nil)
 	params := GlobParams{Pattern: "*", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestGlobTool_Run_SkipsHiddenFiles(t *testing.T) {
 }
 
 func TestGlobTool_Run_InvalidJSON(t *testing.T) {
-	tool := NewGlobTool()
+	tool := NewGlobTool(nil)
 	resp, err := tool.Run(context.Background(), ToolCall{Name: GlobToolName, Input: "bad json"})
 	require.NoError(t, err)
 	assert.Contains(t, resp.Content, "error parsing parameters")
@@ -126,7 +126,7 @@ func TestGlobTool_Run_Truncation(t *testing.T) {
 		require.NoError(t, os.WriteFile(name, []byte("x"), 0644))
 	}
 
-	tool := NewGlobTool()
+	tool := NewGlobTool(nil)
 	params := GlobParams{Pattern: "**/*.txt", Path: tempDir}
 	paramsJSON, err := json.Marshal(params)
 	require.NoError(t, err)

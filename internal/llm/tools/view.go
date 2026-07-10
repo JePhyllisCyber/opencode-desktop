@@ -13,6 +13,7 @@ import (
 	"github.com/JePhyllisCyber/AutoAgent/internal/config"
 	"github.com/JePhyllisCyber/AutoAgent/internal/logging"
 	"github.com/JePhyllisCyber/AutoAgent/internal/lsp"
+	"github.com/JePhyllisCyber/AutoAgent/internal/permission"
 )
 
 type ViewParams struct {
@@ -22,7 +23,8 @@ type ViewParams struct {
 }
 
 type viewTool struct {
-	lspClients map[string]*lsp.Client
+	lspClients  map[string]*lsp.Client
+	permissions permission.Service
 }
 
 type ViewResponseMetadata struct {
@@ -67,9 +69,10 @@ TIPS:
 - When viewing large files, use the offset parameter to read specific sections`
 )
 
-func NewViewTool(lspClients map[string]*lsp.Client) BaseTool {
+func NewViewTool(lspClients map[string]*lsp.Client, permissions permission.Service) BaseTool {
 	return &viewTool{
-		lspClients,
+		lspClients:  lspClients,
+		permissions: permissions,
 	}
 }
 
@@ -111,6 +114,31 @@ func (v *viewTool) Run(ctx context.Context, call ToolCall) (ToolResponse, error)
 	filePath := params.FilePath
 	if !filepath.IsAbs(filePath) {
 		filePath = filepath.Join(config.WorkingDirectory(), filePath)
+	}
+
+	// Permission gate: reading files OUTSIDE the project working directory can
+	// exfiltrate local secrets (~/.ssh/id_rsa, ~/.aws/credentials, .env, ...)
+	// directly into the LLM context. In-project reads stay auto-approved to
+	// preserve the agent's normal flow; out-of-project reads need approval.
+	// FAIL CLOSED: if we cannot prompt (no permissions wired or no session
+	// context), deny rather than silently exfiltrate.
+	if v.permissions != nil && !isPathInDir(filePath, config.WorkingDirectory()) {
+		sessionID, messageID := GetContextValues(ctx)
+		if sessionID == "" || messageID == "" {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
+		p := v.permissions.Request(
+			permission.CreatePermissionRequest{
+				SessionID:   sessionID,
+				Path:        filepath.Dir(filePath),
+				ToolName:    ViewToolName,
+				Action:      "read",
+				Description: fmt.Sprintf("Read file outside the project: %s", filePath),
+			},
+		)
+		if !p {
+			return ToolResponse{}, permission.ErrorPermissionDenied
+		}
 	}
 
 	// Check if file exists

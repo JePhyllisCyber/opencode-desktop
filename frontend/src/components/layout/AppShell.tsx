@@ -87,12 +87,6 @@ function ContextContent({ sessionId }: { sessionId: string }) {
               className="text-xs font-mono text-foreground/80 py-1 px-2 rounded hover:bg-muted cursor-pointer"
             >
               {file.path}
-              {file.additions != null && file.removals != null && (
-                <span className="ml-2">
-                  <span className="text-green-400">+{file.additions}</span>
-                  <span className="text-red-400 ml-1">-{file.removals}</span>
-                </span>
-              )}
             </li>
           ))}
         </ul>

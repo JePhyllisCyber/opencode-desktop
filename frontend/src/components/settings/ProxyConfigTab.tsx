@@ -14,6 +14,7 @@ export function ProxyConfigTab() {
   const [modelMap, setModelMap] = useState<ModelMapping[]>([{ local: '', remote: '' }]);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; latencyMs: number; modelCount: number; error?: string } | null>(null);
+  const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     wails.GetConfig().then((cfg: any) => {
@@ -73,6 +74,8 @@ export function ProxyConfigTab() {
       apiKey,
       JSON.stringify(mapObj)
     );
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
   }
 
   return (
@@ -195,16 +198,27 @@ export function ProxyConfigTab() {
               </div>
             )}
           </div>
-
-          {/* Save */}
-          <button
-            onClick={handleSave}
-            className="px-4 py-2 bg-primary text-white rounded-lg text-xs hover:opacity-90 transition-opacity"
-          >
-            保存代理配置
-          </button>
         </>
       )}
+
+      {/* Save — rendered unconditionally. When this button lived inside the
+          {enabled && ...} block, toggling the proxy off hid it, so a saved
+          proxy could never actually be disabled (the disabled state was never
+          persisted). */}
+      <div className="flex items-center gap-3">
+        <button
+          onClick={handleSave}
+          className="px-4 py-2 bg-primary text-white rounded-lg text-xs hover:opacity-90 transition-opacity"
+        >
+          保存代理配置
+        </button>
+        {saved && (
+          <span className="flex items-center gap-1 text-xs text-green-400">
+            <Check className="w-3.5 h-3.5" />
+            已保存
+          </span>
+        )}
+      </div>
     </div>
   );
 }

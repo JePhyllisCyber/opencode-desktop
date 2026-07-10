@@ -61,3 +61,19 @@ func TestFetchTool_Run_InvalidJSON(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Contains(t, resp.Content, "Failed to parse")
 }
+
+// TestFetchTool_Run_BlockedSSRF confirms the SSRF guard refuses cloud-metadata
+// and loopback hosts before any request is sent (and before the permission
+// prompt), so neither leaks into the LLM context.
+func TestFetchTool_Run_BlockedSSRF(t *testing.T) {
+	tool := NewFetchTool(nil)
+	for _, u := range []string{
+		"http://169.254.169.254/latest/meta-data/", // cloud metadata (link-local)
+		"http://127.0.0.1:47891/",                  // loopback
+	} {
+		paramsJSON, _ := json.Marshal(FetchParams{URL: u, Format: "text"})
+		resp, err := tool.Run(context.Background(), ToolCall{Name: FetchToolName, Input: string(paramsJSON)})
+		assert.NoError(t, err)
+		assert.Contains(t, resp.Content, "blocked", "URL %s must be refused by the SSRF guard", u)
+	}
+}
