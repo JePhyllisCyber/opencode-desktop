@@ -318,7 +318,16 @@ func searchFilesWithRegex(pattern, rootPath, include string) ([]grepMatch, error
 			return nil // Skip directories
 		}
 
-		if fileutil.SkipHidden(path) {
+		// Relativize before SkipHidden so only components WITHIN the search root
+		// are considered. SkipHidden checks every path component against an
+		// ignored-dir list that includes "tmp"/"bin"; with an absolute path the
+		// search root's ancestors (e.g. /tmp on the Linux CI runner, /bin) would
+		// match and silently skip every file.
+		relPath := path
+		if rel, relErr := filepath.Rel(rootPath, path); relErr == nil {
+			relPath = rel
+		}
+		if fileutil.SkipHidden(relPath) {
 			return nil
 		}
 

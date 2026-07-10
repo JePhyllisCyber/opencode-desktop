@@ -187,7 +187,14 @@ func runRipgrep(cmd *exec.Cmd, searchRoot string, limit int) ([]string, error) {
 		if !filepath.IsAbs(absPath) {
 			absPath = filepath.Join(searchRoot, absPath)
 		}
-		if fileutil.SkipHidden(absPath) {
+		// Relativize before SkipHidden (see grep.go): otherwise the search
+		// root's ancestors (e.g. /tmp on Linux CI) match the "tmp"/"bin"
+		// ignored-dir entries and skip every file.
+		relPath := absPath
+		if rel, relErr := filepath.Rel(searchRoot, absPath); relErr == nil {
+			relPath = rel
+		}
+		if fileutil.SkipHidden(relPath) {
 			continue
 		}
 		matches = append(matches, absPath)
